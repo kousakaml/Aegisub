@@ -67,8 +67,6 @@ void AudioController::OnPlaybackTimer(wxTimerEvent &)
 	if (!player->IsPlaying() ||
 		(playback_mode != PM_ToEnd && pos >= player->GetEndPosition()+200))
 	{
-		// The +200 is to allow the player to end the sound output cleanly,
-		// otherwise a popping artifact can sometimes be heard.
 		Stop();
 	}
 	else
@@ -103,7 +101,6 @@ void AudioController::OnAudioPlayerChanged()
 	}
 	catch (...)
 	{
-		/// @todo This really shouldn't be just swallowing all audio player open errors
 		context->project->CloseAudio();
 	}
 	AnnounceAudioPlayerOpened();
@@ -130,6 +127,7 @@ void AudioController::SetTimingController(std::unique_ptr<AudioTimingController>
 
 void AudioController::OnTimingControllerUpdatedPrimaryRange()
 {
+	paused_position = -1;
 	if (playback_mode == PM_PrimaryRange)
 		player->SetEndPosition(SamplesFromMilliseconds(timing_controller->GetPrimaryPlaybackRange().end()));
 }
@@ -138,6 +136,7 @@ void AudioController::PlayRange(const TimeRange &range)
 {
 	if (!player) return;
 
+	paused_position = -1;
 	player->Play(SamplesFromMilliseconds(range.begin()), SamplesFromMilliseconds(range.length()));
 	playback_mode = PM_Range;
 	playback_timer.Start(20);
@@ -163,6 +162,7 @@ void AudioController::PlayToEnd(int start_ms)
 {
 	if (!player) return;
 
+	paused_position = -1;
 	int64_t start_sample = SamplesFromMilliseconds(start_ms);
 	player->Play(start_sample, provider->GetNumSamples()-start_sample);
 	playback_mode = PM_ToEnd;
@@ -171,10 +171,23 @@ void AudioController::PlayToEnd(int start_ms)
 	AnnouncePlaybackPosition(start_ms);
 }
 
+void AudioController::Pause()
+{
+	if (!player || !IsPlaying()) return;
+
+	paused_position = GetPlaybackPosition();
+	player->Stop();
+	playback_mode = PM_NotPlaying;
+	playback_timer.Stop();
+
+	AnnouncePlaybackPosition(paused_position);
+}
+
 void AudioController::Stop()
 {
 	if (!player) return;
 
+	paused_position = -1;
 	player->Stop();
 	playback_mode = PM_NotPlaying;
 	playback_timer.Stop();
