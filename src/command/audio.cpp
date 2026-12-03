@@ -32,6 +32,7 @@
 #include "command.h"
 
 #include "../ass_dialogue.h"
+#include "../ass_file.h"
 #include "../async_video_provider.h"
 #include "../audio_box.h"
 #include "../audio_controller.h"
@@ -45,6 +46,7 @@
 #include "../audio_provider_factory.h"
 #include "../provider_file_formats.h"
 #include "../selection_controller.h"
+#include "../subs_edit_box.h"
 #include "../utils.h"
 #include "../video_controller.h"
 
@@ -231,17 +233,61 @@ struct audio_play_selection final : public validate_audio_open {
 
 struct audio_play_toggle final : public validate_audio_open {
 	CMD_NAME("audio/play/toggle")
-	STR_MENU("Play audio selection or stop")
-	STR_DISP("Play audio selection or stop")
-	STR_HELP("Play selection, or stop playback if it's already playing")
+	STR_MENU("Play or pause audio (Subtitle Edit style)")
+	STR_DISP("Play or pause audio")
+	STR_HELP("Play audio from current position/selection, or pause at current position if playing")
+
+	void operator()(agi::Context *c) override {
+		if (c->audioController->IsPlaying()) {
+			c->audioController->Pause();
+		}
+		else {
+			c->videoController->Stop();
+			int paused_ms = c->audioController->GetPausedPosition();
+			int start_ms = (paused_ms >= 0)
+				? paused_ms
+				: c->audioController->GetPrimaryPlaybackRange().begin();
+			c->audioController->PlayToEnd(start_ms);
+		}
+	}
+};
+
+struct audio_commit_new_line final : public validate_audio_open {
+	CMD_NAME("audio/commit/new_line")
+	STR_MENU("Set selection as new subtitle line")
+	STR_DISP("Set selection as new subtitle line")
+	STR_HELP("Pause audio if playing, and insert the current audio selection as a new subtitle line")
 
 	void operator()(agi::Context *c) override {
 		if (c->audioController->IsPlaying())
-			c->audioController->Stop();
-		else {
-			c->videoController->Stop();
-			c->audioController->PlayPrimaryRange();
-		}
+			c->audioController->Pause();
+
+		AudioTimingController *tc = c->audioController->GetTimingController();
+		if (!tc) return;
+
+		TimeRange range = tc->GetPrimaryPlaybackRange();
+		if (range.length() <= 0) return;
+
+		// 先將原正在編輯行的時間軸還原（避免拖曳選區時誤改了原本選中行的時間）
+		tc->Revert();
+
+		auto new_line = new AssDialogue;
+		new_line->Start = range.begin();
+		new_line->End = range.end();
+		new_line->Style = "Default";
+
+		// 依照開始時間插入到正確的順序位置
+		auto it = c->ass->Events.begin();
+		while (it != c->ass->Events.end() && it->Start <= new_line->Start)
+			++it;
+		c->ass->Events.insert(it, *new_line);
+
+		c->ass->Commit(_("insert timed line"), AssFile::COMMIT_DIAG_ADDREM);
+		c->selectionController->SetSelectionAndActive({new_line}, new_line);
+		c->audioController->ClearPausedPosition();
+
+		if (c->editBox)
+			c->editBox->SetFocus();
 	}
 };
 
@@ -566,6 +612,7 @@ namespace cmd {
 		reg(std::make_unique<audio_commit_default>());
 		reg(std::make_unique<audio_commit_next>());
 		reg(std::make_unique<audio_commit_stay>());
+		reg(std::make_unique<audio_commit_new_line>());
 		reg(std::make_unique<audio_go_to>());
 		reg(std::make_unique<audio_go_to_start>());
 		reg(std::make_unique<audio_go_to_end>());
