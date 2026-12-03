@@ -46,12 +46,13 @@
 #include "../audio_provider_factory.h"
 #include "../provider_file_formats.h"
 #include "../selection_controller.h"
-#include "../subs_edit_box.h"
 #include "../utils.h"
 #include "../video_controller.h"
 
 #include <libaegisub/audio/provider.h>
 #include <libaegisub/io.h>
+
+#include <wx/window.h>
 
 namespace {
 	using cmd::Command;
@@ -286,8 +287,8 @@ struct audio_commit_new_line final : public validate_audio_open {
 		c->selectionController->SetSelectionAndActive({new_line}, new_line);
 		c->audioController->ClearPausedPosition();
 
-		if (c->editBox)
-			c->editBox->SetFocus();
+		if (wxWindow *edit_box = wxWindow::FindWindowByName("SubsEditBox"))
+			edit_box->SetFocus();
 	}
 };
 
