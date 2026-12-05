@@ -341,7 +341,7 @@ struct subtitle_properties final : public Command {
 static void save_subtitles(agi::Context *c, agi::fs::path filename) {
 	if (filename.empty()) {
 		c->videoController->Stop();
-		agi::fs::path default_name = c->subsController->Filename().stem().string() + ".ass";
+		std::string default_name = c->subsController->Filename().stem().string() + ".ass";
 		// 若目前為未存檔的新字幕，自動套用已載入影片或音訊的檔名
 		if (!c->subsController->CanSave()) {
 			agi::fs::path media = !c->project->VideoName().empty()
