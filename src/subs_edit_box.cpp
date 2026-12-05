@@ -362,11 +362,19 @@ void SubsEditBox::UpdateBilingualVisibility(bool show) {
 	bilingual_visible = show;
 	Freeze();
 	GetSizer()->Show(bilingual_ctrl, show);
-	Fit();
-	SetMinSize(GetSize());
-	if (GetParent() && GetParent()->GetSizer())
-		GetParent()->GetSizer()->Layout();
+	Layout();
+	if (wxWindow *parent = GetParent()) {
+		if (parent->GetSizer())
+			parent->GetSizer()->Layout();
+		parent->SendSizeEvent();
+	}
 	Thaw();
+	CallAfter([this] {
+		if (!IsBeingDeleted()) {
+			Layout();
+			Refresh();
+		}
+	});
 }
 
 void SubsEditBox::UpdateFields(int type, bool repopulate_lists) {
