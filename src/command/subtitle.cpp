@@ -51,6 +51,7 @@
 
 #include <libaegisub/address_of_adaptor.h>
 #include <libaegisub/charset_conv.h>
+#include <libaegisub/path.h>
 
 #include <boost/range/algorithm/copy.hpp>
 #include <wx/msgdlg.h>
@@ -146,11 +147,9 @@ struct subtitle_insert_after final : public validate_nonempty_selection {
 		for (auto it = c->ass->Events.begin(); it != c->ass->Events.end(); ++it) {
 			AssDialogue *diag = &*it;
 
-			// Limit the line to the available time
 			if (diag->Start >= new_line->Start)
 				new_line->End = std::min(new_line->End, diag->Start);
 
-			// If we just hit the active line, insert the new line after it
 			if (diag == active_line) {
 				++it;
 				c->ass->Events.insert(it, *new_line);
@@ -191,11 +190,9 @@ struct subtitle_insert_before final : public validate_nonempty_selection {
 		for (auto it = c->ass->Events.begin(); it != c->ass->Events.end(); ++it) {
 			auto diag = &*it;
 
-			// Limit the line to the available time
 			if (diag->End <= new_line->End)
 				new_line->Start = std::max(new_line->Start, diag->End);
 
-			// If we just hit the active line, insert the new line before it
 			if (diag == active_line)
 				c->ass->Events.insert(it, *new_line);
 		}
@@ -344,8 +341,18 @@ struct subtitle_properties final : public Command {
 static void save_subtitles(agi::Context *c, agi::fs::path filename) {
 	if (filename.empty()) {
 		c->videoController->Stop();
+		agi::fs::path default_name = c->subsController->Filename().stem().string() + ".ass";
+		// 若目前為未存檔的新字幕，自動套用已載入影片或音訊的檔名
+		if (!c->subsController->CanSave()) {
+			agi::fs::path media = !c->project->VideoName().empty()
+				? c->project->VideoName()
+				: c->project->AudioName();
+			if (!media.empty() && !c->path->IsDummyPath(media))
+				default_name = media.stem().string() + ".ass";
+		}
+
 		filename = SaveFileSelector(c, _("Save Subtitles File"), "Path/Last/Subtitles",
-			c->subsController->Filename().stem().string() + ".ass", "ass",
+			default_name, "ass",
 			"Advanced Substation Alpha (*.ass)|*.ass", c->parent);
 		if (filename.empty()) return;
 	}
