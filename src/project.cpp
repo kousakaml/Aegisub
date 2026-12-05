@@ -6,15 +6,11 @@
 //
 // THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
 // WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-// MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
-// THE POSSIBILITY OF SUCH DAMAGE.
+// MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+// ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+// WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+// ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+// OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //
 // Aegisub Project http://www.aegisub.org/
 
@@ -27,6 +23,7 @@
 #include "audio_provider_factory.h"
 #include "base_grid.h"
 #include "charset_detect.h"
+#include "audio_provider_factory.h"
 #include "compat.h"
 #include "dialog_progress.h"
 #include "dialogs.h"
@@ -120,6 +117,10 @@ bool Project::DoLoadSubtitles(agi::fs::path const& path, std::string encoding, P
 	}
 
 	if (encoding != "binary") {
+		// Try loading as timecodes and keyframes first since we can't
+		// distinguish them based on filename alone, and just ignore failures
+		// rather than trying to differentiate between malformed timecodes
+		// files and things that aren't timecodes files at all
 		try { DoLoadTimecodes(path); return false; } catch (...) { }
 		try { DoLoadKeyframes(path); return false; } catch (...) { }
 	}
@@ -196,6 +197,7 @@ void Project::LoadUnloadFiles(ProjectProperties properties) {
 		return;
 
 	if (load_linked == 2) {
+		// There are TOCTOU races here but they should not cause any actual harm.
 		if (!agi::fs::Exists(audio) && !context->path->IsDummyPath(audio))
 			audio = "";
 
@@ -347,9 +349,6 @@ void Project::DoLoadAudio(agi::fs::path const& path, bool quiet) {
 	}
 
 	SetPath(audio_file, "?audio", "Audio", path);
-	if (!context->subsController->CanSave() && !context->path->IsDummyPath(path) && !path.parent_path().empty()) {
-		OPT_SET("Path/Last/Subtitles")->SetString(path.parent_path().string());
-	}
 	AnnounceAudioProviderModified(audio_provider.get());
 }
 
@@ -392,9 +391,6 @@ bool Project::DoLoadVideo(agi::fs::path const& path) {
 	timecodes_file.clear();
 	keyframes_file.clear();
 	SetPath(video_file, "?video", "Video", path);
-	if (!context->subsController->CanSave() && !context->path->IsDummyPath(path) && !path.parent_path().empty()) {
-		OPT_SET("Path/Last/Subtitles")->SetString(path.parent_path().string());
-	}
 
 	std::string warning = video_provider->GetWarning();
 	if (!warning.empty())
@@ -490,6 +486,9 @@ void Project::CloseKeyframes() {
 }
 
 void Project::LoadList(std::vector<agi::fs::path> const& files) {
+	// Keep these lists sorted
+
+	// Subtitle formats
 	const char *subsList[] = {
 		".ass",
 		".srt",
@@ -512,6 +511,7 @@ void Project::LoadList(std::vector<agi::fs::path> const& files) {
 		auto ext = file.extension().string();
 		boost::to_lower(ext);
 
+		// Could be subtitles, keyframes or timecodes, so try loading as each
 		if (ext == ".txt" || ext == ".log") {
 			if (timecodes.empty()) {
 				try {
@@ -556,6 +556,9 @@ void Project::LoadList(std::vector<agi::fs::path> const& files) {
 			context->videoController->SetAspectRatio(AspectRatio::Default);
 		context->videoController->JumpToFrame(0);
 
+		// We loaded these earlier, but loading video unloaded them
+		// Non-Do version of Load in case they've vanished or changed between
+		// then and now
 		if (!timecodes.empty())
 			LoadTimecodes(timecodes);
 		if (!keyframes.empty())
