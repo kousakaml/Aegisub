@@ -53,57 +53,23 @@
 #include <wx/dcgraph.h>
 #include <wx/mousestate.h>
 
-/// @class AudioDisplayInteractionObject
-/// @brief Interface for objects on the audio display that can respond to mouse events
 class AudioDisplayInteractionObject {
 public:
-	/// @brief The user is interacting with the object using the mouse
-	/// @param event Mouse event data
-	/// @return True to take mouse capture, false to release mouse capture
-	///
-	/// Assuming no object has the mouse capture, the audio display uses other methods
-	/// in the object implementing this interface to determine whether a mouse event
-	/// should go to the object. If the mouse event goes to the object, this method
-	/// is called.
-	///
-	/// If this method returns true, the audio display takes the mouse capture and
-	/// stores a pointer to the AudioDisplayInteractionObject interface for the object
-	/// and redirects the next mouse event to that object.
-	///
-	/// If the object that has the mouse capture returns false from this method, the
-	/// capture is released and regular processing is done for the next event.
-	///
-	/// If the object does not have mouse capture and returns false from this method,
-	/// no capture is taken or released and regular processing is done for the next
-	/// mouse event.
 	virtual bool OnMouseEvent(wxMouseEvent &event) = 0;
-
-	/// @brief Destructor
-	///
-	/// Empty virtual destructor for the cases that need it.
 	virtual ~AudioDisplayInteractionObject() = default;
 };
 
 namespace {
-/// @brief Colourscheme-based UI colour provider
-///
-/// This class provides UI colours corresponding to the supplied audio colour
-/// scheme.
-///
-/// SetColourScheme must be called to set the active colour scheme before
-/// colours can be retrieved
 class UIColours {
-	wxColour light_colour;         ///< Light unfocused colour from the colour scheme
-	wxColour dark_colour;          ///< Dark unfocused colour from the colour scheme
-	wxColour sel_colour;           ///< Selection unfocused colour from the colour scheme
-	wxColour light_focused_colour; ///< Light focused colour from the colour scheme
-	wxColour dark_focused_colour;  ///< Dark focused colour from the colour scheme
-	wxColour sel_focused_colour;   ///< Selection focused colour from the colour scheme
+	wxColour light_colour;
+	wxColour dark_colour;
+	wxColour sel_colour;
+	wxColour light_focused_colour;
+	wxColour dark_focused_colour;
+	wxColour sel_focused_colour;
 
-	bool focused = false; ///< Use the focused colours?
+	bool focused = false;
 public:
-	/// Set the colour scheme to load colours from
-	/// @param name Name of the colour scheme
 	void SetColourScheme(std::string const& name)
 	{
 		std::string opt_prefix = "Colour/Schemes/" + name + "/UI/";
@@ -117,15 +83,10 @@ public:
 		sel_focused_colour = to_wx(OPT_GET(opt_prefix + "Selection")->GetColor());
 	}
 
-	/// Set whether to use the focused or unfocused colours
-	/// @param focused If true, focused colours will be returned
 	void SetFocused(bool focused) { this->focused = focused; }
 
-	/// Get the current Light colour
 	wxColour Light() const { return focused ? light_focused_colour : light_colour; }
-	/// Get the current Dark colour
 	wxColour Dark() const { return focused ? dark_focused_colour : dark_colour; }
-	/// Get the current Selection colour
 	wxColour Selection() const { return focused ? sel_focused_colour : sel_colour; }
 };
 
@@ -138,21 +99,18 @@ class AudioDisplayScrollbar final : public AudioDisplayInteractionObject {
 	wxRect bounds;
 	wxRect thumb;
 
-	bool dragging = false;   ///< user is dragging with the primary mouse button
+	bool dragging = false;
 
-	int data_length = 1; ///< total amount of data in control
-	int page_length = 1; ///< amount of data in one page
-	int position    = 0; ///< first item displayed
+	int data_length = 1;
+	int page_length = 1;
+	int position    = 0;
 
-	int sel_start  = -1; ///< first data item in selection
-	int sel_length = 0;  ///< number of data items in selection
+	int sel_start  = -1;
+	int sel_length = 0;
 
-	UIColours colours; ///< Colour provider
-
-	/// Containing display to send scroll events to
+	UIColours colours;
 	AudioDisplay *display;
 
-	// Recalculate thumb bounds from position and length data
 	void RecalculateThumb()
 	{
 		thumb.width = std::max<int>(min_width, (int64_t)bounds.width * page_length / data_length);
@@ -167,7 +125,6 @@ public:
 	{
 	}
 
-	/// The audio display has changed size
 	void SetDisplaySize(const wxSize &display_size)
 	{
 		bounds.x = 0;
@@ -189,8 +146,6 @@ public:
 
 	int SetPosition(int new_position)
 	{
-		// These two conditionals can't be swapped, otherwise the position can become
-		// negative if the entire data is shorter than one page.
 		if (new_position + page_length >= data_length)
 			new_position = data_length - page_length - 1;
 		if (new_position < 0)
@@ -272,9 +227,9 @@ public:
 const int AudioDisplayScrollbar::min_width;
 
 class AudioDisplayTimeline final : public AudioDisplayInteractionObject {
-	int duration = 0;          ///< Total duration in ms
-	double ms_per_pixel = 1.0; ///< Milliseconds per pixel
-	int pixel_left = 0;        ///< Leftmost visible pixel (i.e. scroll position)
+	int duration = 0;
+	double ms_per_pixel = 1.0;
+	int pixel_left = 0;
 
 	wxRect bounds;
 
@@ -290,16 +245,15 @@ class AudioDisplayTimeline final : public AudioDisplayInteractionObject {
 		Sc_Minute,
 		Sc_Decaminute,
 		Sc_Hour,
-		Sc_Decahour, // If anyone needs this they should reconsider their project
+		Sc_Decahour,
 		Sc_MAX = Sc_Decahour
 	};
 	Scale scale_minor;
-	int scale_major_modulo; ///< If minor_scale_mark_index % scale_major_modulo == 0 the mark is a major mark
-	double scale_minor_divisor; ///< Absolute scale-mark index multiplied by this number gives sample index for scale mark
+	int scale_major_modulo;
+	double scale_minor_divisor;
 
-	AudioDisplay *display; ///< Containing audio display
-
-	UIColours colours; ///< Colour provider
+	AudioDisplay *display;
+	UIColours colours;
 
 public:
 	AudioDisplayTimeline(AudioDisplay *display)
@@ -317,7 +271,6 @@ public:
 
 	void SetDisplaySize(const wxSize &display_size)
 	{
-		// The size is without anything that goes below the timeline (like scrollbar)
 		bounds.width = display_size.x;
 		bounds.x = 0;
 		bounds.y = 0;
@@ -403,31 +356,26 @@ public:
 	{
 		int bottom = bounds.y + bounds.height;
 
-		// Background
 		dc.SetPen(wxPen(colours.Dark()));
 		dc.SetBrush(wxBrush(colours.Dark()));
 		dc.DrawRectangle(bounds);
 
-		// Top line
 		dc.SetPen(wxPen(colours.Light()));
 		dc.DrawLine(bounds.x, bottom-1, bounds.x+bounds.width, bottom-1);
 
-		// Prepare for writing text
 		dc.SetTextBackground(colours.Dark());
 		dc.SetTextForeground(colours.Light());
 
-		// Figure out the first scale mark to show
 		int ms_left = int(pixel_left * ms_per_pixel);
 		int next_scale_mark = int(ms_left / scale_minor_divisor);
 		if (next_scale_mark * scale_minor_divisor < ms_left)
 			next_scale_mark += 1;
 		assert(next_scale_mark * scale_minor_divisor >= ms_left);
 
-		// Draw scale marks
 		int next_scale_mark_pos;
 		int last_text_right = -1;
 		int last_hour = -1, last_minute = -1;
-		if (duration < 3600) last_hour = 0; // Trick to only show hours if audio is longer than 1 hour
+		if (duration < 3600) last_hour = 0;
 		do {
 			next_scale_mark_pos = int(next_scale_mark * scale_minor_divisor / ms_per_pixel) - pixel_left;
 			bool mark_is_major = next_scale_mark % scale_major_modulo == 0;
@@ -437,7 +385,6 @@ public:
 			else
 				dc.DrawLine(next_scale_mark_pos, bottom-4, next_scale_mark_pos, bottom-1);
 
-			// Print time labels on major scale marks
 			if (mark_is_major && next_scale_mark_pos > last_text_right)
 			{
 				double mark_time = next_scale_mark * scale_minor_divisor / 1000.0;
@@ -518,7 +465,6 @@ public:
 
 	void AddRange(int start, int end, AudioRenderingStyle style) override
 	{
-
 		if (start < 0) start = 0;
 		if (end < start) return;
 
@@ -534,16 +480,11 @@ public:
 }
 
 class AudioMarkerInteractionObject final : public AudioDisplayInteractionObject {
-	// Object-pair being interacted with
 	std::vector<AudioMarker*> markers;
 	AudioTimingController *timing_controller;
-	// Audio display drag is happening on
 	AudioDisplay *display;
-	// Mouse button used to initiate the drag
 	wxMouseButton button_used;
-	// Default to snapping to snappable markers
 	bool default_snap = OPT_GET("Audio/Snap/Enable")->GetBool();
-	// Range in pixels to snap at
 	int snap_range = OPT_GET("Audio/Snap/Distance")->GetInt();
 
 public:
@@ -565,11 +506,9 @@ public:
 				default_snap != event.ShiftDown() ? display->TimeFromAbsoluteX(snap_range) : 0);
 		}
 
-		// We lose the marker drag if the button used to initiate it goes up
 		return !event.ButtonUp(button_used);
 	}
 
-	/// Get the position in milliseconds of this group of markers
 	int GetPosition() const { return markers.front()->GetPosition(); }
 };
 
@@ -648,34 +587,25 @@ void AudioDisplay::ScrollTimeRangeInView(const TimeRange &range)
 	int range_end = AbsoluteXFromTime(range.end());
 	int range_len = range_end - range_begin;
 
-	// Remove 5 % from each side of the client area.
 	int leftadjust = client_width / 20;
 	int client_left = scroll_left + leftadjust;
 	client_width = client_width * 9 / 10;
 
-	// Is everything already in view?
 	if (range_begin >= client_left && range_end <= client_left+client_width)
 		return;
 
-	// The entire range can fit inside the view, center it
 	if (range_len < client_width)
 	{
 		ScrollPixelToLeft(range_begin - (client_width-range_len)/2 - leftadjust);
 	}
-
-	// Range doesn't fit in view and we're viewing a middle part of it, just leave it alone
 	else if (range_begin < client_left && range_end > client_left+client_width)
 	{
 		// nothing
 	}
-
-	// Right edge is in view, scroll it as far to the right as possible
 	else if (range_end >= client_left && range_end < client_left+client_width)
 	{
 		ScrollPixelToLeft(range_end - client_width - leftadjust);
 	}
-
-	// Nothing is in view or the left edge is in view, scroll left edge as far to the left as possible
 	else
 	{
 		ScrollPixelToLeft(range_begin - leftadjust);
@@ -687,7 +617,7 @@ void AudioDisplay::SetZoomLevel(int new_zoom_level)
 	zoom_level = new_zoom_level;
 
 	const int factor = GetZoomLevelFactor(zoom_level);
-	const int base_pixels_per_second = 50; /// @todo Make this customisable
+	const int base_pixels_per_second = 50;
 	const double base_ms_per_pixel = 1000.0 / base_pixels_per_second;
 	const double new_ms_per_pixel = 100.0 * base_ms_per_pixel / factor;
 
@@ -713,7 +643,7 @@ void AudioDisplay::SetZoomLevel(int new_zoom_level)
 wxString AudioDisplay::GetZoomLevelDescription(int level) const
 {
 	const int factor = GetZoomLevelFactor(level);
-	const int base_pixels_per_second = 50; /// @todo Make this customisable along with the above
+	const int base_pixels_per_second = 50;
 	const int second_pixels = 100 * base_pixels_per_second / factor;
 
 	return fmt_tl("%d%%, %d pixel/second", factor, second_pixels);
@@ -759,12 +689,10 @@ void AudioDisplay::ReloadRenderingSettings()
 
 		int64_t spectrum_quality = OPT_GET("Audio/Renderer/Spectrum/Quality")->GetInt();
 #ifdef WITH_FFTW3
-		// FFTW is so fast we can afford to upgrade quality by two levels
 		spectrum_quality += 2;
 #endif
 		spectrum_quality = mid<int64_t>(0, spectrum_quality, 5);
 
-		// Quality indexes:        0  1  2  3   4   5
 		int spectrum_width[]    = {8, 9, 9, 9, 10, 11};
 		int spectrum_distance[] = {8, 8, 7, 6,  6,  5};
 
@@ -772,7 +700,6 @@ void AudioDisplay::ReloadRenderingSettings()
 			spectrum_width[spectrum_quality],
 			spectrum_distance[spectrum_quality]);
 
-		// Frequency curve
 		int64_t spectrum_freq_curve = OPT_GET("Audio/Renderer/Spectrum/FreqCurve")->GetInt();
 		spectrum_freq_curve = mid<int64_t>(0, spectrum_freq_curve, 4);
 		const float spectrum_fref_pos [] = { 0.001f, 0.125f, 0.333f, 0.425f, 0.999f };
@@ -849,7 +776,7 @@ void AudioDisplay::OnPaint(wxPaintEvent&)
 
 		if (audio_bounds.Intersects(updrect))
 		{
-			wxGCDC gcdc(dc);	// Markers may use alpha, which needs a GCDC
+			wxGCDC gcdc(dc);
 			TimeRange updtime(
 				std::max(0, TimeFromRelativeX(updrect.x - foot_size)),
 				std::max(0, TimeFromRelativeX(updrect.x + updrect.width + foot_size)));
@@ -857,6 +784,18 @@ void AudioDisplay::OnPaint(wxPaintEvent&)
 			PaintAudio(dc, updtime, updrect);
 			PaintMarkers(gcdc, updtime);
 			PaintLabels(dc, updtime);
+		}
+	}
+
+	// 獨立繪製固定暫停位置線，不因滑鼠移動或離開視窗而消失
+	int paused_ms = controller->GetPausedPosition();
+	if (paused_ms >= 0 && !controller->IsPlaying())
+	{
+		int paused_x = RelativeXFromTime(paused_ms);
+		if (paused_x >= 0 && paused_x < GetClientSize().GetWidth())
+		{
+			wxDCPenChanger penchanger(dc, wxPen(wxColour(255, 235, 59), 2));
+			dc.DrawLine(paused_x, audio_top, paused_x, audio_top + audio_height);
 		}
 	}
 
@@ -949,14 +888,12 @@ void AudioDisplay::PaintLabels(wxDC &dc, TimeRange updtime)
 		int left = RelativeXFromTime(label.range.begin());
 		int width = AbsoluteXFromTime(label.range.length());
 
-		// If it doesn't fit, truncate
 		if (width < extent.GetWidth())
 		{
 			dc.SetClippingRegion(left, audio_top + 4, width, extent.GetHeight());
 			dc.DrawText(label.text, left, audio_top + 4);
 			dc.DestroyClippingRegion();
 		}
-		// Otherwise center in the range
 		else
 		{
 			dc.DrawText(label.text, left + (width - extent.GetWidth()) / 2, audio_top + 4);
@@ -985,14 +922,12 @@ void AudioDisplay::PaintTrackCursor(wxDC &dc) {
 	int old_bg_mode = dc.GetBackgroundMode();
 	dc.SetBackgroundMode(wxTRANSPARENT);
 
-	// Draw border
 	dc.SetTextForeground(wxColour(64, 64, 64));
 	dc.DrawText(track_cursor_label, label_pos.x+1, label_pos.y+1);
 	dc.DrawText(track_cursor_label, label_pos.x+1, label_pos.y-1);
 	dc.DrawText(track_cursor_label, label_pos.x-1, label_pos.y+1);
 	dc.DrawText(track_cursor_label, label_pos.x-1, label_pos.y-1);
 
-	// Draw fill
 	dc.SetTextForeground(*wxWHITE);
 	dc.DrawText(track_cursor_label, label_pos.x, label_pos.y);
 	dc.SetBackgroundMode(old_bg_mode);
@@ -1000,7 +935,6 @@ void AudioDisplay::PaintTrackCursor(wxDC &dc) {
 	label_pos.x -= 2;
 	label_pos.y -= 2;
 	label_size.IncBy(4, 4);
-	// If the rendered text changes size we have to draw it an extra time to make sure the entire thing was drawn
 	bool need_extra_redraw = track_cursor_label_rect.GetSize() != label_size;
 	track_cursor_label_rect.SetPosition(label_pos);
 	track_cursor_label_rect.SetSize(label_size);
@@ -1031,7 +965,6 @@ void AudioDisplay::SetTrackCursor(int new_pos, bool show_time)
 	RefreshRect(wxRect(old_pos - scroll_left - 1, audio_top, 2, audio_height - 1), false);
 	RefreshRect(wxRect(new_pos - scroll_left - 1, audio_top, 2, audio_height - 1), false);
 
-	// Make sure the old label gets cleared away
 	RefreshRect(track_cursor_label_rect, false);
 
 	if (show_time)
@@ -1067,8 +1000,6 @@ void AudioDisplay::OnMouseLeave(wxMouseEvent&)
 
 void AudioDisplay::OnMouseEvent(wxMouseEvent& event)
 {
-	// If we have focus, we get mouse move events on Mac even when the mouse is
-	// outside our client rectangle, we don't want those.
 	if (event.Moving() && !GetClientRect().Contains(event.GetPosition()))
 	{
 		event.Skip();
@@ -1080,7 +1011,6 @@ void AudioDisplay::OnMouseEvent(wxMouseEvent& event)
 
 	const int mouse_x = event.GetPosition().x;
 
-	// Scroll the display after a mouse-up near one of the edges
 	if ((event.LeftUp() || event.RightUp()) && OPT_GET("Audio/Auto/Scroll")->GetBool())
 	{
 		const int width = GetClientSize().GetWidth();
@@ -1111,7 +1041,6 @@ void AudioDisplay::OnMouseEvent(wxMouseEvent& event)
 	const int drag_sensitivity = int(OPT_GET("Audio/Start Drag Sensitivity")->GetInt() * ms_per_pixel);
 	const int snap_sensitivity = OPT_GET("Audio/Snap/Enable")->GetBool() != event.ShiftDown() ? int(OPT_GET("Audio/Snap/Distance")->GetInt() * ms_per_pixel) : 0;
 
-	// Not scrollbar, not timeline, no button action
 	if (event.Moving())
 	{
 		const int timepos = TimeFromRelativeX(mouse_x);
@@ -1131,7 +1060,6 @@ void AudioDisplay::OnMouseEvent(wxMouseEvent& event)
 			? timing->OnLeftClick(timepos, event.CmdDown(), event.AltDown(), drag_sensitivity, snap_sensitivity)
 			: timing->OnRightClick(timepos, event.CmdDown(), drag_sensitivity, snap_sensitivity);
 
-		// Clicking should never result in the audio display scrolling
 		ScrollPixelToLeft(old_scroll_pos);
 
 		if (markers.size())
@@ -1145,7 +1073,6 @@ void AudioDisplay::OnMouseEvent(wxMouseEvent& event)
 }
 
 bool AudioDisplay::ForwardMouseEvent(wxMouseEvent &event) {
-	// Handle any ongoing drag
 	if (dragged_object && HasCapture())
 	{
 		if (!dragged_object->OnMouseEvent(event))
@@ -1158,20 +1085,16 @@ bool AudioDisplay::ForwardMouseEvent(wxMouseEvent &event) {
 	}
 	else
 	{
-		// Something is wrong, we might have lost capture somehow.
-		// Fix state and pretend it didn't happen.
 		SetDraggedObject(nullptr);
 		SetCursor(wxNullCursor);
 	}
 
 	const wxPoint mousepos = event.GetPosition();
 	AudioDisplayInteractionObject *new_obj = nullptr;
-	// Check for scrollbar action
 	if (scrollbar->GetBounds().Contains(mousepos))
 	{
 		new_obj = scrollbar.get();
 	}
-	// Check for timeline action
 	else if (timeline->GetBounds().Contains(mousepos))
 	{
 		SetCursor(wxCursor(wxCURSOR_SIZEWE));
@@ -1196,7 +1119,6 @@ void AudioDisplay::OnKeyDown(wxKeyEvent& event)
 
 void AudioDisplay::OnSize(wxSizeEvent &)
 {
-	// We changed size, update the sub-controls' internal data and redraw
 	wxSize size = GetClientSize();
 
 	timeline->SetDisplaySize(wxSize(size.x, scrollbar->GetBounds().y));
@@ -1220,7 +1142,6 @@ void AudioDisplay::OnSize(wxSizeEvent &)
 
 void AudioDisplay::OnFocus(wxFocusEvent &)
 {
-	// The scrollbar indicates focus so repaint that
 	RefreshRect(scrollbar->GetBounds(), false);
 }
 
@@ -1328,13 +1249,9 @@ void AudioDisplay::OnSelectionChanged()
 	{
 		if (!scroll_timer.IsRunning())
 		{
-			// If the dragged object is outside the visible area, start the
-			// scroll timer to shift it back into view
 			int rel_x = RelativeXFromTime(audio_marker->GetPosition());
 			if (rel_x < 0 || rel_x >= GetClientSize().GetWidth())
 			{
-				// 50ms is the default for this on Windows (hardcoded since
-				// wxSystemSettings doesn't expose DragScrollDelay etc.)
 				scroll_timer.Start(50, true);
 			}
 		}
@@ -1345,6 +1262,7 @@ void AudioDisplay::OnSelectionChanged()
 	}
 
 	RefreshRect(scrollbar->GetBounds(), false);
+	RefreshRect(wxRect(0, audio_top, GetClientSize().GetWidth(), audio_height), false);
 }
 
 void AudioDisplay::OnScrollTimer(wxTimerEvent &)
@@ -1354,8 +1272,6 @@ void AudioDisplay::OnScrollTimer(wxTimerEvent &)
 	int rel_x = RelativeXFromTime(audio_marker->GetPosition());
 	int width = GetClientSize().GetWidth();
 
-	// If the dragged object is outside the visible area, scroll it into
-	// view with a 5% margin
 	if (rel_x < 0)
 	{
 		ScrollBy(rel_x - width / 20);
