@@ -62,6 +62,13 @@ namespace {
 		}
 	};
 
+	struct validate_audio_or_video_open : public Command {
+		CMD_TYPE(COMMAND_VALIDATE)
+		bool Validate(const agi::Context *c) override {
+			return !!c->project->AudioProvider() || !!c->project->VideoProvider();
+		}
+	};
+
 struct audio_close final : public validate_audio_open {
 	CMD_NAME("audio/close")
 	CMD_ICON(close_audio_menu)
@@ -230,13 +237,18 @@ struct audio_play_selection final : public validate_audio_open {
 	}
 };
 
-struct audio_play_toggle final : public validate_audio_open {
+struct audio_play_toggle final : public validate_audio_or_video_open {
 	CMD_NAME("audio/play/toggle")
-	STR_MENU("Play or pause audio")
-	STR_DISP("Play or pause audio")
-	STR_HELP("Play audio from paused position or selection start, or pause at current position if playing")
+	STR_MENU("Play or pause audio/video")
+	STR_DISP("Play or pause audio/video")
+	STR_HELP("Play or pause video if loaded, otherwise play or pause audio from paused position or selection start")
 
 	void operator()(agi::Context *c) override {
+		if (c->project->VideoProvider()) {
+			cmd::call("video/play", c);
+			return;
+		}
+
 		if (c->audioController->IsPlaying()) {
 			c->audioController->Pause();
 		}
@@ -251,15 +263,28 @@ struct audio_play_toggle final : public validate_audio_open {
 	}
 };
 
-struct audio_jump_start final : public validate_audio_open {
+struct audio_jump_start final : public validate_audio_or_video_open {
 	CMD_NAME("audio/jump/start")
-	STR_MENU("Jump to start of audio selection")
-	STR_DISP("Jump to start of audio selection")
-	STR_HELP("Stop audio playback, reset position to current line start, and scroll to it")
+	STR_MENU("Jump to start of line (Audio/Video)")
+	STR_DISP("Jump to start of line")
+	STR_HELP("Jump to current line start; continues playing if currently playing")
 
 	void operator()(agi::Context *c) override {
-		c->audioController->Stop();
+		if (c->project->VideoProvider()) {
+			cmd::call("video/jump/start", c);
+			return;
+		}
+
+		bool was_playing = c->audioController->IsPlaying();
+		int start_ms = c->audioController->GetPrimaryPlaybackRange().begin();
 		c->audioBox->ScrollToActiveLine(AudioBox::ScrollMode::Start);
+
+		if (was_playing) {
+			c->audioController->PlayToEnd(start_ms);
+		}
+		else {
+			c->audioController->Stop();
+		}
 	}
 };
 
