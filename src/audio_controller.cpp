@@ -34,6 +34,7 @@
 #include "include/aegisub/context.h"
 #include "options.h"
 #include "project.h"
+#include "selection_controller.h"
 
 #include <libaegisub/audio/provider.h>
 
@@ -52,6 +53,14 @@ AudioController::AudioController(agi::Context *context)
 #endif
 
 	BindConnection(OPT_SUB("Audio/Player", &AudioController::OnAudioPlayerChanged, this));
+	if (context->selectionController) {
+		BindConnection(context->selectionController->AddActiveLineListener([this](AssDialogue *) {
+			if (IsPlaying())
+				Stop();
+			else
+				paused_position = -1;
+		}));
+	}
 }
 
 AudioController::~AudioController()
