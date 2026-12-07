@@ -448,53 +448,16 @@ void VideoDisplay::OnMouseLeave(wxMouseEvent& event) {
 void VideoDisplay::OnMouseWheel(wxMouseEvent& event) {
 	if (int wheel = event.GetWheelRotation()) {
 		if (ForwardMouseWheelEvent(this, event)) {
-			const char *opt = "Scroll Action";
-			if (event.CmdDown() && event.ShiftDown()) {
+			// 按住 Ctrl + 滾輪時仍保留原本的視窗縮放功能
+			if (event.CmdDown()) {
+				SetWindowZoom(windowZoomValue + .125 * (wheel / event.GetWheelDelta()));
 				return;
-			} else if (event.CmdDown()) {
-				opt = "Ctrl Scroll Action";
-			} else if (event.ShiftDown()) {
-				opt = "Shift Scroll Action";
 			}
-
-			int action = OPT_GET(std::string("Video/") + opt)->GetInt();
-			int dir = 1;
-			bool swap = false;
-			switch (action) {
-				case SCALE_VIDEO_REV:
-					dir = -1;
-					[[fallthrough]];
-				case SCALE_VIDEO:
-					SetWindowZoom(windowZoomValue + dir * .125 * (wheel / event.GetWheelDelta()));
-					break;
-
-				case ZOOM_VIDEO_REV:
-					dir = -1;
-					[[fallthrough]];
-				case ZOOM_VIDEO:
-					{
-						double newZoomValue = contentZoomValue * (1 + dir * 0.125 * wheel / event.GetWheelDelta());
-						wxPoint scaled_position = event.GetPosition() * scale_factor;
-						ZoomAndPan(newZoomValue, GetZoomAnchorPoint(scaled_position), scaled_position);
-					}
-					break;
-
-				case PAN_VIDEO_SWAP:
-					swap = true;
-					[[fallthrough]];
-				case PAN_VIDEO:
-					{
-						double distance = 5 * static_cast<double>(wheel) / event.GetWheelDelta();
-						Vector2D pan = event.GetWheelAxis() == wxMOUSE_WHEEL_HORIZONTAL ? Vector2D(-distance, 0) : Vector2D(0, distance);
-
-						Pan(swap ? Vector2D(pan.Y(), pan.X()) : pan);
-					}
-					break;
-
-				case NOTHING:
-				default:
-					break;
-			}
+			// 直接滾動滾輪：逐幀前後移動（與進度條方向一致）
+			if (wheel > 0)
+				con->videoController->PrevFrame();
+			else
+				con->videoController->NextFrame();
 		}
 	}
 }
