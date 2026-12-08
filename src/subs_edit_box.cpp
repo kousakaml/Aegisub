@@ -484,10 +484,12 @@ void SubsEditBox::OnKeyDown(wxKeyEvent &event) {
 		SubsTextEditCtrl *target_edit = (active_edit == edit_ctrl) ? bilingual_ctrl : edit_ctrl;
 
 		int pos = active_edit->GetCurrentPos();
-		int x = active_edit->PointXFromPosition(pos);
-		int y_offset = active_edit->PointYFromPosition(pos) - active_edit->PointYFromPosition(0);
-		int target_y = target_edit->PointYFromPosition(0) + y_offset + 2;
-		int target_pos = target_edit->CharPositionFromPoint(x, target_y);
+		wxPoint cur_pt = active_edit->PointFromPosition(pos);
+		wxPoint first_pt = active_edit->PointFromPosition(0);
+		wxPoint target_first_pt = target_edit->PointFromPosition(0);
+
+		int y_offset = cur_pt.y - first_pt.y;
+		int target_pos = target_edit->CharPositionFromPoint(cur_pt.x, target_first_pt.y + y_offset + 2);
 
 		target_edit->SetFocus();
 		target_edit->GotoPos(target_pos);
