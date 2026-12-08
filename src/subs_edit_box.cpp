@@ -477,6 +477,23 @@ void SubsEditBox::UpdateFrameTiming(agi::vfr::Framerate const& fps) {
 
 void SubsEditBox::OnKeyDown(wxKeyEvent &event) {
 	SubsTextEditCtrl *active_edit = (event.GetEventObject() == bilingual_ctrl) ? bilingual_ctrl : edit_ctrl;
+
+	// 雙語編輯框顯示時：Tab 鍵在繁體框與簡體框之間雙向切換，並自動對齊相對視覺位置
+	if (bilingual_visible && event.GetKeyCode() == WXK_TAB && !event.ControlDown() && !event.AltDown() &&
+		(event.GetEventObject() == edit_ctrl || event.GetEventObject() == bilingual_ctrl)) {
+		SubsTextEditCtrl *target_edit = (active_edit == edit_ctrl) ? bilingual_ctrl : edit_ctrl;
+
+		int pos = active_edit->GetCurrentPos();
+		int x = active_edit->PointXFromPosition(pos);
+		int y_offset = active_edit->PointYFromPosition(pos) - active_edit->PointYFromPosition(0);
+		int target_y = target_edit->PointYFromPosition(0) + y_offset + 2;
+		int target_pos = target_edit->CharPositionFromPoint(x, target_y);
+
+		target_edit->SetFocus();
+		target_edit->GotoPos(target_pos);
+		return;
+	}
+
 	if (!osx::ime::process_key_event(active_edit, event))
 		hotkey::check("Subtitle Edit Box", c, event);
 }
