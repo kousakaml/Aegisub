@@ -199,17 +199,9 @@ SubsEditBox::SubsEditBox(wxWindow *parent, agi::Context *context)
 	long editor_border = OPT_GET("App/Dark Mode")->GetBool() ? wxBORDER_SIMPLE : wxBORDER_SUNKEN;
 	edit_ctrl = new SubsTextEditCtrl(this, FromDIP(wxSize(300,36)), editor_border, c);
 	edit_ctrl->Bind(wxEVT_CHAR_HOOK, &SubsEditBox::OnKeyDown, this);
-	edit_ctrl->Bind(wxEVT_SET_FOCUS, [this](wxFocusEvent &evt) {
-		c->textSelectionController->SetControl(edit_ctrl);
-		evt.Skip();
-	});
 
 	bilingual_ctrl = new SubsTextEditCtrl(this, FromDIP(wxSize(300,36)), editor_border, c);
 	bilingual_ctrl->Bind(wxEVT_CHAR_HOOK, &SubsEditBox::OnKeyDown, this);
-	bilingual_ctrl->Bind(wxEVT_SET_FOCUS, [this](wxFocusEvent &evt) {
-		c->textSelectionController->SetControl(bilingual_ctrl);
-		evt.Skip();
-	});
 
 	secondary_editor = new wxTextCtrl(this, -1, "", wxDefaultPosition, FromDIP(wxSize(300,36)), editor_border | wxTE_MULTILINE | wxTE_READONLY);
 
@@ -254,7 +246,7 @@ SubsEditBox::SubsEditBox(wxWindow *parent, agi::Context *context)
 		context->initialLineState->AddChangeListener(&SubsEditBox::OnLineInitialTextChanged, this),
 	 });
 
-	context->textSelectionController->SetControl(edit_ctrl);
+	context->textSelectionController->SetControls(edit_ctrl, bilingual_ctrl);
 	edit_ctrl->SetFocus();
 
 	bool show_original = OPT_GET("Subtitle/Show Original")->GetBool();
