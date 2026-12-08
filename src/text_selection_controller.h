@@ -10,7 +10,8 @@
 // ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 // WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-// OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+// OR IN CONNECTION WITH THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
 //
 // Aegisub Project http://www.aegisub.org/
 
@@ -32,6 +33,7 @@ class TextSelectionController {
 	bool has_staged_selection = false;
 
 	wxStyledTextCtrl *ctrl = nullptr;
+	wxStyledTextCtrl *secondary_ctrl = nullptr;
 
 	void UpdateUI(wxStyledTextEvent &evt);
 
@@ -59,6 +61,7 @@ public:
 	int GetStagedInsertionPoint() const { return has_staged_selection ? staged_selection_end : insertion_point; }
 
 	void SetControl(wxStyledTextCtrl *ctrl);
+	void SetControls(wxStyledTextCtrl *primary, wxStyledTextCtrl *secondary);
 	~TextSelectionController();
 
 	DEFINE_SIGNAL_ADDERS(AnnounceSelectionChanged, AddSelectionListener)
