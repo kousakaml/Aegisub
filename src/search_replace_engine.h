@@ -33,6 +33,8 @@ struct MatchState {
 struct SearchReplaceSettings {
 	enum class Field {
 		TEXT = 0,
+		TEXT_TRAD,
+		TEXT_SIMP,
 		STYLE,
 		ACTOR,
 		EFFECT
