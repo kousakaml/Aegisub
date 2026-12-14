@@ -51,7 +51,11 @@ DialogSearchReplace<has_replace>::DialogSearchReplace(agi::Context* c)
 	auto recent_find(lagi_MRU_wxAS("Find"));
 	auto recent_replace(lagi_MRU_wxAS("Replace"));
 
-	settings->field = static_cast<SearchReplaceSettings::Field>(OPT_GET("Tool/Search Replace/Field")->GetInt());
+	int saved_field = OPT_GET("Tool/Search Replace/Field")->GetInt();
+	if (saved_field < 0 || saved_field > static_cast<int>(SearchReplaceSettings::Field::EFFECT))
+		saved_field = 0;
+
+	settings->field = static_cast<SearchReplaceSettings::Field>(saved_field);
 	settings->limit_to = static_cast<SearchReplaceSettings::Limit>(OPT_GET("Tool/Search Replace/Affect")->GetInt());
 	settings->find = recent_find.empty() ? std::string() : from_wx(recent_find.front());
 	settings->replace_with = recent_replace.empty() ? std::string() : from_wx(recent_replace.front());
@@ -84,11 +88,11 @@ DialogSearchReplace<has_replace>::DialogSearchReplace(agi::Context* c)
 	left_sizer->Add(find_sizer, wxSizerFlags().DoubleBorder(wxBOTTOM));
 	left_sizer->Add(options_sizer);
 
-	wxString field[] = { _("&Text"), _("St&yle"), _("A&ctor"), _("&Effect") };
+	wxString field[] = { _("&Text"), wxS("繁體"), wxS("簡體"), _("St&yle"), _("A&ctor"), _("&Effect") };
 	wxString affect[] = { _("A&ll rows"), _("Selected &rows") };
 	auto limit_sizer = new wxBoxSizer(wxHORIZONTAL);
-	limit_sizer->Add(new wxRadioBox(this, -1, _("In Field"), wxDefaultPosition, wxDefaultSize, std::size(field), field, 0, wxRA_SPECIFY_COLS, MakeEnumBinder(&settings->field)), wxSizerFlags().Border(wxRIGHT));
-	limit_sizer->Add(new wxRadioBox(this, -1, _("Limit to"), wxDefaultPosition, wxDefaultSize, std::size(affect), affect, 0, wxRA_SPECIFY_COLS, MakeEnumBinder(&settings->limit_to)));
+	limit_sizer->Add(new wxRadioBox(this, -1, _("In Field"), wxDefaultPosition, wxDefaultSize, std::size(field), field, 3, wxRA_SPECIFY_COLS, MakeEnumBinder(&settings->field)), wxSizerFlags().Border(wxRIGHT));
+	limit_sizer->Add(new wxRadioBox(this, -1, _("Limit to"), wxDefaultPosition, wxDefaultSize, std::size(affect), affect, 1, wxRA_SPECIFY_COLS, MakeEnumBinder(&settings->limit_to)));
 
 	auto find_next = new wxButton(this, -1, _("&Find next"));
 	auto replace_next = new wxButton(this, -1, _("Replace &next"));
