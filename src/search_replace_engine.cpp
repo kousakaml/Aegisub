@@ -26,6 +26,9 @@
 #include <libaegisub/exception.h>
 #include <libaegisub/util.h>
 
+#include <algorithm>
+#include <utility>
+
 #include <boost/locale/conversion.hpp>
 
 #include <wx/msgdlg.h>
@@ -34,9 +37,18 @@ namespace {
 static const size_t bad_pos = -1;
 static const MatchState bad_match{nullptr, 0, bad_pos};
 
+bool is_text_field(SearchReplaceSettings::Field field) {
+	return field == SearchReplaceSettings::Field::TEXT
+		|| field == SearchReplaceSettings::Field::TEXT_TRAD
+		|| field == SearchReplaceSettings::Field::TEXT_SIMP;
+}
+
 auto get_dialogue_field(SearchReplaceSettings::Field field) -> decltype(&AssDialogueBase::Text) {
 	switch (field) {
-		case SearchReplaceSettings::Field::TEXT: return &AssDialogueBase::Text;
+		case SearchReplaceSettings::Field::TEXT:
+		case SearchReplaceSettings::Field::TEXT_TRAD:
+		case SearchReplaceSettings::Field::TEXT_SIMP:
+			return &AssDialogueBase::Text;
 		case SearchReplaceSettings::Field::STYLE: return &AssDialogueBase::Style;
 		case SearchReplaceSettings::Field::ACTOR: return &AssDialogueBase::Actor;
 		case SearchReplaceSettings::Field::EFFECT: return &AssDialogueBase::Effect;
@@ -52,18 +64,39 @@ std::string const& get_normalized(const AssDialogue *diag, decltype(&AssDialogue
 	return value.get();
 }
 
+// 取得目標搜尋子區間 [range_start, range_end)
+std::pair<size_t, size_t> get_field_range(std::string const& full, SearchReplaceSettings::Field field) {
+	if (field == SearchReplaceSettings::Field::TEXT_TRAD) {
+		size_t sep = full.find("|||");
+		return {0, sep == std::string::npos ? full.size() : sep};
+	}
+	if (field == SearchReplaceSettings::Field::TEXT_SIMP) {
+		size_t sep = full.find("|||");
+		if (sep == std::string::npos)
+			return {full.size(), full.size()}; // 無 ||| 的純單語行視為無簡體欄
+		return {sep + 3, full.size()};
+	}
+	return {0, full.size()};
+}
+
 typedef std::function<MatchState (const AssDialogue*, size_t)> matcher;
 
 class noop_accessor {
+	SearchReplaceSettings::Field raw_field;
 	boost::flyweight<std::string> AssDialogueBase::*field;
 	size_t start = 0;
 
 public:
-	noop_accessor(SearchReplaceSettings::Field f) : field(get_dialogue_field(f)) { }
+	noop_accessor(SearchReplaceSettings::Field f) : raw_field(f), field(get_dialogue_field(f)) { }
 
 	std::string get(const AssDialogue *d, size_t s) {
-		start = s;
-		return get_normalized(d, field).substr(s);
+		auto const& full = get_normalized(d, field);
+		auto [r_start, r_end] = get_field_range(full, raw_field);
+		size_t actual_s = std::max(s, r_start);
+		start = actual_s;
+		if (actual_s >= r_end)
+			return {};
+		return full.substr(actual_s, r_end - actual_s);
 	}
 
 	MatchState make_match_state(size_t s, size_t e, boost::u32regex *r = nullptr) {
@@ -72,19 +105,28 @@ public:
 };
 
 class skip_tags_accessor {
+	SearchReplaceSettings::Field raw_field;
 	boost::flyweight<std::string> AssDialogueBase::*field;
 	agi::util::tagless_find_helper helper;
+	size_t range_offset = 0;
 
 public:
-	skip_tags_accessor(SearchReplaceSettings::Field f) : field(get_dialogue_field(f)) { }
+	skip_tags_accessor(SearchReplaceSettings::Field f) : raw_field(f), field(get_dialogue_field(f)) { }
 
 	std::string get(const AssDialogue *d, size_t s) {
-		return helper.strip_tags(get_normalized(d, field), s);
+		auto const& full = get_normalized(d, field);
+		auto [r_start, r_end] = get_field_range(full, raw_field);
+		range_offset = r_start;
+		if (s >= r_end) {
+			return helper.strip_tags(std::string(), 0);
+		}
+		size_t rel_s = (s > r_start) ? (s - r_start) : 0;
+		return helper.strip_tags(full.substr(r_start, r_end - r_start), rel_s);
 	}
 
 	MatchState make_match_state(size_t s, size_t e, boost::u32regex *r = nullptr) {
 		helper.map_range(s, e);
-		return {r, s, e};
+		return {r, s + range_offset, e + range_offset};
 	}
 };
 
@@ -100,6 +142,8 @@ matcher get_matcher(SearchReplaceSettings const& settings, Accessor&& a) {
 		return [=](const AssDialogue *diag, size_t start) mutable -> MatchState {
 			boost::smatch result;
 			auto const& str = a.get(diag, start);
+			if (str.empty())
+				return bad_match;
 			if (!u32regex_search(str, result, regex, start > 0 ? boost::match_not_bol : boost::match_default))
 				return bad_match;
 			return a.make_match_state(result.position(), result.position() + result.length(), &regex);
@@ -115,6 +159,8 @@ matcher get_matcher(SearchReplaceSettings const& settings, Accessor&& a) {
 
 	return [=](const AssDialogue *diag, size_t start) mutable -> MatchState {
 		const auto str = a.get(diag, start);
+		if (str.empty())
+			return bad_match;
 		if (full_match_only && str.size() != look_for.size())
 			return bad_match;
 
@@ -168,6 +214,7 @@ bool SearchReplaceEngine::FindReplace(bool replace) {
 		return false;
 
 	auto matches = GetMatcher(settings);
+	bool text_mode = is_text_field(settings.field);
 
 	AssDialogue *line = context->selectionController->GetActiveLine();
 	auto it = context->ass->iterator_to(*line);
@@ -175,12 +222,12 @@ bool SearchReplaceEngine::FindReplace(bool replace) {
 
 	auto replace_ms = bad_match;
 	if (replace) {
-		if (settings.field == SearchReplaceSettings::Field::TEXT)
+		if (text_mode)
 			pos = context->textSelectionController->GetSelectionStart();
 
 		if ((replace_ms = matches(line, pos))) {
 			size_t end = bad_pos;
-			if (settings.field == SearchReplaceSettings::Field::TEXT)
+			if (text_mode)
 				end = context->textSelectionController->GetSelectionEnd();
 
 			if (end == bad_pos || (pos == replace_ms.start && end == replace_ms.end)) {
@@ -198,11 +245,11 @@ bool SearchReplaceEngine::FindReplace(bool replace) {
 		}
 	}
 	// Search from the end of the selection to avoid endless matching the same thing
-	else if (settings.field == SearchReplaceSettings::Field::TEXT)
+	else if (text_mode)
 		pos = context->textSelectionController->GetSelectionEnd();
 	// For non-text fields we just look for matching lines rather than each
 	// match within the line, so move to the next line
-	else if (settings.field != SearchReplaceSettings::Field::TEXT)
+	else if (!text_mode)
 		it = circular_next(it, context->ass->Events);
 
 	auto const& sel = context->selectionController->GetSelectedSet();
@@ -219,7 +266,7 @@ bool SearchReplaceEngine::FindReplace(bool replace) {
 			else
 				context->selectionController->SetSelectionAndActive({ &*it }, &*it);
 
-			if (settings.field == SearchReplaceSettings::Field::TEXT)
+			if (text_mode)
 				context->textSelectionController->SetSelection(ms.start, ms.end);
 
 			return true;
@@ -228,7 +275,7 @@ bool SearchReplaceEngine::FindReplace(bool replace) {
 
 	// Replaced something and didn't find another match, so select the newly
 	// inserted text
-	if (replace_ms && settings.field == SearchReplaceSettings::Field::TEXT)
+	if (replace_ms && text_mode)
 		context->textSelectionController->SetSelection(replace_ms.start, replace_ms.end);
 
 	return true;
