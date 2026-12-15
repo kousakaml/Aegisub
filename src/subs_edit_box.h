@@ -117,7 +117,8 @@ class SubsEditBox final : public wxPanel {
 	void CommitTimes(TimeField field);
 	/// @brief Commits the current edit box contents
 	/// @param desc Undo description to use
-	void CommitText(wxString const& desc);
+	/// @param from_secondary Whether the edit originated from the secondary (Simplified) control
+	void CommitText(wxString const& desc, bool from_secondary = false);
 	void Commit(wxString const& desc, int type, bool amend, AssDialogue *line);
 
 	/// Last commit ID for undo coalescing
