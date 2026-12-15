@@ -57,8 +57,8 @@
 #include <libaegisub/character_count.h>
 #include <libaegisub/util.h>
 
+#include <algorithm>
 #include <functional>
-#include <regex>
 #include <unordered_set>
 
 #include <wx/bmpbuttn.h>
@@ -94,6 +94,46 @@ void time_edit_char_hook(wxKeyEvent &event) {
 	}
 	else
 		event.Skip();
+}
+
+// 擷取字串開頭連續的 ASS 覆寫標籤區塊（例如 "{\an5\fs10\pos(901,71)}" 或 "{\an5}{\pos(1,2)}"）
+std::string extract_leading_tags(std::string const& text) {
+	size_t pos = 0;
+	while (pos < text.size() && text[pos] == '{') {
+		size_t close = text.find('}', pos + 1);
+		if (close == std::string::npos)
+			break;
+		pos = close + 1;
+	}
+	return text.substr(0, pos);
+}
+
+// 將來源端開頭的所有特效標籤完整同步覆蓋到目標端開頭（保留目標端正文）
+std::string sync_leading_tags(std::string const& src_text, std::string const& dst_text) {
+	std::string src_tags = extract_leading_tags(src_text);
+	std::string dst_tags = extract_leading_tags(dst_text);
+	if (src_tags == dst_tags)
+		return dst_text;
+	return src_tags + dst_text.substr(dst_tags.size());
+}
+
+// 在不改變游標位置的前提下更新文字框內容，徹底避免刪除或同步時游標跳回開頭
+void set_text_preserve_cursor(SubsTextEditCtrl *ctrl, std::string const& new_text) {
+	auto buf = ctrl->GetTextRaw();
+	std::string cur(buf.data(), buf.length());
+	if (cur == new_text)
+		return;
+
+	int cur_pos = ctrl->GetCurrentPos();
+	int anchor_pos = ctrl->GetAnchor();
+
+	wxEventBlocker blocker(ctrl);
+	ctrl->SetTextTo(new_text);
+
+	int max_pos = ctrl->GetLength();
+	int clamped_cur = std::clamp(cur_pos, 0, max_pos);
+	int clamped_anchor = std::clamp(anchor_pos, 0, max_pos);
+	ctrl->SetSelection(clamped_anchor, clamped_cur);
 }
 
 const auto AssDialogue_Actor = &AssDialogue::Actor;
@@ -385,14 +425,22 @@ void SubsEditBox::UpdateFields(int type, bool repopulate_lists) {
 			UpdateBilingualVisibility(true);
 			std::string primary = raw.substr(0, sep);
 			std::string secondary = raw.substr(sep + 3);
-			edit_ctrl->SetTextTo(primary);
-			bilingual_ctrl->SetTextTo(secondary);
+
+			// 當外部工具（例如視訊拖放工具移動座標）修改了左側行首特效標籤時，自動同步到右側簡體框
+			std::string synced_secondary = sync_leading_tags(primary, secondary);
+			if (synced_secondary != secondary) {
+				secondary = std::move(synced_secondary);
+				line->Text = primary + "|||" + secondary;
+			}
+
+			set_text_preserve_cursor(edit_ctrl, primary);
+			set_text_preserve_cursor(bilingual_ctrl, secondary);
 			UpdateCharacterCount(primary);
 		}
 		else {
 			UpdateBilingualVisibility(false);
-			edit_ctrl->SetTextTo(raw);
-			bilingual_ctrl->SetTextTo("");
+			set_text_preserve_cursor(edit_ctrl, raw);
+			set_text_preserve_cursor(bilingual_ctrl, "");
 			UpdateCharacterCount(raw);
 		}
 	}
@@ -503,6 +551,8 @@ void SubsEditBox::OnKeyDown(wxKeyEvent &event) {
 void SubsEditBox::OnChange(wxStyledTextEvent &event) {
 	if (!line) return;
 
+	bool from_secondary = (event.GetEventObject() == bilingual_ctrl);
+
 	auto p_buf = edit_ctrl->GetTextRaw();
 	std::string primary(p_buf.data(), p_buf.length());
 	std::string combined = primary;
@@ -516,7 +566,7 @@ void SubsEditBox::OnChange(wxStyledTextEvent &event) {
 	if (combined != line->Text.get()) {
 		if (event.GetModificationType() & wxSTC_STARTACTION)
 			commit_id = -1;
-		CommitText(_("modify text"));
+		CommitText(_("modify text"), from_secondary);
 		UpdateCharacterCount(primary);
 	}
 }
@@ -549,7 +599,7 @@ void SubsEditBox::SetSelectedRows(T AssDialogueBase::*field, wxString const& val
 	SetSelectedRows([&](AssDialogue *d) { d->*field = conv_value; }, desc, type, amend);
 }
 
-void SubsEditBox::CommitText(wxString const& desc) {
+void SubsEditBox::CommitText(wxString const& desc, bool from_secondary) {
 	auto p_buf = edit_ctrl->GetTextRaw();
 	std::string primary(p_buf.data(), p_buf.length());
 	std::string combined = primary;
@@ -558,25 +608,20 @@ void SubsEditBox::CommitText(wxString const& desc) {
 		auto s_buf = bilingual_ctrl->GetTextRaw();
 		std::string secondary(s_buf.data(), s_buf.length());
 
-		// 若繁體（上框）帶有 \pos(x,y)，自動同步到簡體（下框）
-		static const std::regex pos_rx(R"(\\pos\(\s*[+-]?\d+(?:\.\d+)?\s*,\s*[+-]?\d+(?:\.\d+)?\s*\))");
-		std::smatch m;
-		if (std::regex_search(primary, m, pos_rx)) {
-			std::string p_pos = m[0].str();
-			std::string updated_sec = secondary;
-			if (std::regex_search(updated_sec, pos_rx)) {
-				updated_sec = std::regex_replace(updated_sec, pos_rx, p_pos, std::regex_constants::format_first_only);
+		if (from_secondary) {
+			// 下框（簡體）修改了開頭特效標籤 ➔ 雙向同步覆蓋到上框（繁體）
+			std::string updated_pri = sync_leading_tags(secondary, primary);
+			if (updated_pri != primary) {
+				primary = std::move(updated_pri);
+				set_text_preserve_cursor(edit_ctrl, primary);
 			}
-			else if (!updated_sec.empty() && updated_sec[0] == '{') {
-				updated_sec.insert(1, p_pos);
-			}
-			else {
-				updated_sec = "{" + p_pos + "}" + updated_sec;
-			}
+		}
+		else {
+			// 上框（繁體）修改了開頭特效標籤 ➔ 雙向同步覆蓋到下框（簡體）
+			std::string updated_sec = sync_leading_tags(primary, secondary);
 			if (updated_sec != secondary) {
 				secondary = std::move(updated_sec);
-				wxEventBlocker blocker(bilingual_ctrl);
-				bilingual_ctrl->SetTextTo(secondary);
+				set_text_preserve_cursor(bilingual_ctrl, secondary);
 			}
 		}
 
