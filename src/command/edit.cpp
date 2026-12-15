@@ -53,9 +53,12 @@
 #include <libaegisub/address_of_adaptor.h>
 #include <libaegisub/ass/karaoke.h>
 #include <libaegisub/of_type_adaptor.h>
+#include <libaegisub/path.h>
 #include <libaegisub/string.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <fstream>
 #include <boost/algorithm/string.hpp>
 #include <boost/range/algorithm.hpp>
 #include <boost/range/adaptor/filtered.hpp>
@@ -67,8 +70,15 @@
 #include <boost/tokenizer.hpp>
 
 #include <wx/clipbrd.h>
+#include <wx/filename.h>
 #include <wx/fontdlg.h>
+#include <wx/msgdlg.h>
+#include <wx/stdpaths.h>
 #include <wx/textentry.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace {
 	using namespace boost::adaptors;
@@ -99,12 +109,9 @@ template<typename String>
 std::unique_ptr<AssDialogue> get_dialogue(String data) {
 	boost::trim(data);
 	try {
-		// Try to interpret the line as an ASS line
 		return std::make_unique<AssDialogue>(data);
 	}
 	catch (...) {
-		// Line didn't parse correctly, assume it's plain text that
-		// should be pasted in the Text field only
 		auto d = std::make_unique<AssDialogue>();
 		d->End = 0;
 		d->Text = data;
@@ -235,8 +242,6 @@ struct parsed_line {
 			}
 		}
 
-		// If we didn't hit a suitable block for inserting the override just put
-		// it at the beginning of the line
 		if (blockn < 0)
 			orig_pos = 0;
 
@@ -251,7 +256,6 @@ struct parsed_line {
 		else if (ovr) {
 			std::string alt;
 			if (tag == "\\c") alt = "\\1c";
-			// Remove old of same
 			bool found = false;
 			for (size_t i = 0; i < ovr->Tags.size(); i++) {
 				std::string const& name = ovr->Tags[i].Name;
@@ -384,6 +388,131 @@ void show_color_picker(const agi::Context *c, agi::Color (AssStyle::*field), con
 		c->textSelectionController->SetSelection(sel_start, sel_end);
 	}
 }
+
+// 靜默執行外部程式並等待完成（無黑視窗）
+bool run_silent_command(wxString const& cmd_line) {
+#ifdef _WIN32
+	STARTUPINFOW si{};
+	si.cb = sizeof(si);
+	si.dwFlags = STARTF_USESHOWWINDOW;
+	si.wShowWindow = SW_HIDE;
+
+	PROCESS_INFORMATION pi{};
+	std::wstring wcmd = cmd_line.ToStdWstring();
+	if (!CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+		return false;
+
+	WaitForSingleObject(pi.hProcess, 15000);
+	DWORD exit_code = 1;
+	GetExitCodeProcess(pi.hProcess, &exit_code);
+	CloseHandle(pi.hProcess);
+	CloseHandle(pi.hThread);
+	return exit_code == 0;
+#else
+	return wxExecute(cmd_line, wxEXEC_SYNC) == 0;
+#endif
+}
+
+// 呼叫 automation/tw2cn/convert_ass.py 轉換單句繁簡文字
+bool convert_single_side_via_python(std::string const& input_text, bool to_cn, std::string &output_text) {
+	wxFileName exe_fn(wxStandardPaths::Get().GetExecutablePath());
+	wxString base_dir = exe_fn.GetPath();
+	wxString script_path = base_dir + wxS("\\automation\\tw2cn\\convert_ass.py");
+	if (!wxFileExists(script_path))
+		return false;
+
+	wxString temp_dir = wxFileName::GetTempDir();
+	wxString in_path = temp_dir + wxS("\\aegi_sync_side_in.txt");
+	wxString out_path = temp_dir + wxS("\\aegi_sync_side_out.txt");
+
+	{
+		std::ofstream ofs(in_path.ToStdWstring(), std::ios::binary);
+		if (!ofs) return false;
+		ofs.write(input_text.data(), input_text.size());
+	}
+
+	wxString mode_str = to_cn ? wxS("line_to_cn") : wxS("line_to_tw");
+	wxString cmd = wxString::Format(wxS("python \"%s\" %s \"%s\" \"%s\""), script_path, mode_str, in_path, out_path);
+	bool ok = run_silent_command(cmd);
+
+	if (ok && wxFileExists(out_path)) {
+		std::ifstream ifs(out_path.ToStdWstring(), std::ios::binary);
+		if (ifs) {
+			output_text.assign((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+		}
+		else {
+			ok = false;
+		}
+	}
+
+	std::remove(in_path.utf8_str());
+	std::remove(out_path.utf8_str());
+	return ok;
+}
+
+struct edit_bilingual_sync_active_side final : public validate_sel_nonempty {
+	CMD_NAME("edit/bilingual/sync_active_side")
+	STR_MENU("Sync Active Bilingual Side")
+	STR_DISP("Sync Active Bilingual Side")
+	STR_HELP("Convert the currently focused bilingual side (Traditional or Simplified) and overwrite the other side")
+
+	void operator()(agi::Context *c) override {
+		AssDialogue *line = c->selectionController->GetActiveLine();
+		if (!line) return;
+
+		std::string const& raw = line->Text.get();
+		size_t sep = raw.find("|||");
+
+		// 判斷目前游標焦點位於哪一側：
+		// 若有 "|||" 且目前全局游標位置 >= sep + 3，表示游標在下框（簡體欄），執行簡轉繁覆蓋上框；
+		// 否則表示游標在上框（繁體欄）或單語行，執行繁轉簡填入下框。
+		int ins_pos = c->textSelectionController->GetInsertionPoint();
+		bool active_is_simp = (sep != std::string::npos && ins_pos >= static_cast<int>(sep + 3));
+
+		std::string src_text;
+		if (sep == std::string::npos) {
+			src_text = raw;
+		}
+		else if (active_is_simp) {
+			src_text = raw.substr(sep + 3);
+		}
+		else {
+			src_text = raw.substr(0, sep);
+		}
+
+		std::string converted;
+		if (!convert_single_side_via_python(src_text, !active_is_simp, converted)) {
+			wxMessageBox(wxS("呼叫 convert_ass.py 轉換失敗，請確認 Python 與 automation\\tw2cn\\convert_ass.py 是否正常。"), _("Error"), wxOK | wxICON_ERROR, c->parent);
+			return;
+		}
+
+		std::string new_full;
+		if (active_is_simp) {
+			// 下框（簡體）為主 ➔ 覆蓋上框（繁體）
+			new_full = converted + "|||" + src_text;
+		}
+		else {
+			// 上框（繁體）為主 ➔ 覆蓋下框（簡體）
+			new_full = src_text + "|||" + converted;
+		}
+
+		if (new_full != raw) {
+			line->Text = new_full;
+			c->ass->Commit(_("sync bilingual side"), AssFile::COMMIT_DIAG_TEXT, -1, line);
+
+			// 將游標精準放回原本編輯的那一側
+			if (active_is_simp) {
+				int local_offset = std::max(0, ins_pos - static_cast<int>(sep + 3));
+				int new_pos = static_cast<int>(converted.size()) + 3 + std::min(local_offset, static_cast<int>(src_text.size()));
+				c->textSelectionController->SetInsertionPoint(new_pos);
+			}
+			else {
+				int new_pos = std::min(ins_pos, static_cast<int>(src_text.size()));
+				c->textSelectionController->SetInsertionPoint(new_pos);
+			}
+		}
+	}
+};
 
 struct edit_color_primary final : public Command {
 	CMD_NAME("edit/color/primary")
@@ -559,7 +688,6 @@ static void copy_lines(agi::Context *c) {
 static void delete_lines(agi::Context *c, wxString const& commit_message) {
 	auto const& sel = c->selectionController->GetSelectedSet();
 
-	// Find a line near the active line not being deleted to make the new active line
 	AssDialogue *pre_sel = nullptr;
 	AssDialogue *post_sel = nullptr;
 	bool hit_selection = false;
@@ -575,10 +703,6 @@ static void delete_lines(agi::Context *c, wxString const& commit_message) {
 			pre_sel = &diag;
 	}
 
-	// Remove the selected lines, but defer the deletion until after we select
-	// different lines. We can't just change the selection first because we may
-	// need to create a new dialogue line for it, and we can't select dialogue
-	// lines until after they're committed.
 	std::vector<std::unique_ptr<AssDialogue>> to_delete;
 	c->ass->Events.remove_and_dispose_if([&sel](AssDialogue const& e) {
 		return sel.count(const_cast<AssDialogue *>(&e));
@@ -589,8 +713,6 @@ static void delete_lines(agi::Context *c, wxString const& commit_message) {
 	AssDialogue *new_active = post_sel;
 	if (!new_active)
 		new_active = pre_sel;
-	// If we didn't get a new active line then we just deleted all the dialogue
-	// lines, so make a new one
 	if (!new_active) {
 		new_active = new AssDialogue;
 		c->ass->Events.push_back(*new_active);
@@ -608,13 +730,6 @@ struct edit_line_copy final : public validate_sel_nonempty {
 	STR_HELP("Copy subtitles to the clipboard")
 
 	void operator()(agi::Context *c) override {
-		// Ideally we'd let the control's keydown handler run and only deal
-		// with the events not processed by it, but that doesn't seem to be
-		// possible with how wx implements key event handling - the native
-		// platform processing is evoked only if the wx event is unprocessed,
-		// and there's no way to do something if the native platform code leaves
-		// it unprocessed
-
 		if (wxTextEntryBase *ctrl = dynamic_cast<wxTextEntryBase*>(c->parent->FindFocus()))
 			ctrl->Copy();
 		else {
@@ -662,16 +777,12 @@ static void duplicate_lines(agi::Context *c, int shift) {
 	auto start = c->ass->Events.begin();
 	auto end = c->ass->Events.end();
 	while (start != end) {
-		// Find the first line in the selection
 		start = std::find_if(start, end, in_selection);
 		if (start == end) break;
 
-		// And the last line in this contiguous selection
 		auto insert_pos = std::find_if_not(start, end, in_selection);
 		auto last = std::prev(insert_pos);
 
-		// Duplicate each of the selected lines, inserting them in a block
-		// after the selected block
 		do {
 			auto old_diag = &*start;
 			auto new_diag = new AssDialogue(*old_diag);
@@ -686,14 +797,10 @@ static void duplicate_lines(agi::Context *c, int shift) {
 				int old_start = c->videoController->FrameAtTime(new_diag->Start, agi::vfr::START);
 				int old_end = c->videoController->FrameAtTime(new_diag->End, agi::vfr::END);
 
-				// If the current frame isn't within the range of the line then
-				// splitting doesn't make any sense, so instead just duplicate
-				// the line and set the new one to just this frame
 				if (cur_frame < old_start || cur_frame > old_end) {
 					new_diag->Start = c->videoController->TimeAtFrame(cur_frame, agi::vfr::START);
 					new_diag->End = c->videoController->TimeAtFrame(cur_frame, agi::vfr::END);
 				}
-				/// @todo This does dumb things when old_start == old_end
 				else if (shift < 0) {
 					old_diag->End = c->videoController->TimeAtFrame(cur_frame - 1, agi::vfr::END);
 					new_diag->Start = c->videoController->TimeAtFrame(cur_frame, agi::vfr::START);
@@ -702,12 +809,9 @@ static void duplicate_lines(agi::Context *c, int shift) {
 					old_diag->End = c->videoController->TimeAtFrame(cur_frame, agi::vfr::END);
 					new_diag->Start = c->videoController->TimeAtFrame(cur_frame + 1, agi::vfr::START);
 				}
-
-				/// @todo also split \t and \move?
 			}
 		} while (start++ != last);
 
-		// Skip over the lines we just made
 		start = insert_pos;
 	}
 
@@ -899,7 +1003,6 @@ struct edit_line_paste_over final : public Command {
 		auto const& sel = c->selectionController->GetSelectedSet();
 		std::vector<bool> pasteOverOptions;
 
-		// Only one line selected, so paste over downwards from the active line
 		if (sel.size() < 2) {
 			auto pos = c->ass->iterator_to(*c->selectionController->GetActiveLine());
 
@@ -913,7 +1016,6 @@ struct edit_line_paste_over final : public Command {
 			});
 		}
 		else {
-			// Multiple lines selected, so paste over the selection
 			auto sorted_selection = c->selectionController->GetSortedSelection();
 			auto pos = begin(sorted_selection);
 			paste_lines(c, true, [&](std::unique_ptr<AssDialogue> new_line) -> AssDialogue * {
@@ -988,43 +1090,35 @@ struct edit_line_recombine final : public validate_sel_multiple {
 			auto d1 = *cur;
 			auto d2 = cur + 1;
 
-			// 1, 1+2 (or 2+1), 2 gets turned into 1, 2, 2 so kill the duplicate
 			if (d1->Text == (*d2)->Text) {
 				expand_times(d1, *d2);
 				delete d1;
 				continue;
 			}
 
-			// 1, 1+2, 1 turns into 1, 2, [empty]
 			if (d1->Text.get().empty()) {
 				delete d1;
 				continue;
 			}
 
-			// If d2 is the last line in the selection it'll never hit the above test
 			if (d2 == end && (*d2)->Text.get().empty()) {
 				delete *d2;
 				continue;
 			}
 
-			// 1, 1+2
 			while (d2 <= end && check_start(*d2, d1))
 				++d2;
 
-			// 1, 2+1
 			while (d2 <= end && check_end(*d2, d1))
 				++d2;
 
-			// 1+2, 2
 			while (d2 <= end && check_end(d1, *d2))
 				++d2;
 
-			// 2+1, 2
 			while (d2 <= end && check_start(d1, *d2))
 				++d2;
 		}
 
-		// Remove now non-existent lines from the selection
 		Selection lines, new_sel;
 		boost::copy(c->ass->Events | agi::address_of, inserter(lines, lines.begin()));
 		boost::set_intersection(lines, sel_set, inserter(new_sel, new_sel.begin()));
@@ -1032,7 +1126,6 @@ struct edit_line_recombine final : public validate_sel_multiple {
 		if (new_sel.empty())
 			new_sel.insert(*lines.begin());
 
-		// Restore selection
 		if (!new_sel.count(active_line))
 			active_line = *new_sel.begin();
 		c->selectionController->SetSelectionAndActive(std::move(new_sel), active_line);
@@ -1058,7 +1151,6 @@ struct edit_line_split_by_karaoke final : public validate_sel_nonempty {
 		for (auto line : sel) {
 			SetKaraokeLine(kara, line);
 
-			// If there aren't at least two tags there's nothing to split
 			if (kara.size() < 2) continue;
 
 			for (auto const& syl : kara) {
@@ -1270,6 +1362,7 @@ struct edit_insert_original final : public Command {
 
 namespace cmd {
 	void init_edit() {
+		reg(std::make_unique<edit_bilingual_sync_active_side>());
 		reg(std::make_unique<edit_color_primary>());
 		reg(std::make_unique<edit_color_secondary>());
 		reg(std::make_unique<edit_color_outline>());
