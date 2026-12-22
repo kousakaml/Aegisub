@@ -77,10 +77,19 @@ enum Mode {
 };
 
 std::set<AssDialogue*> process(std::string const& match_text, bool match_case, Mode mode, bool invert, bool comments, bool dialogue, int field_n, AssFile *ass) {
+	SearchReplaceSettings::Field field = SearchReplaceSettings::Field::TEXT;
+	switch (field_n) {
+		case 0: field = SearchReplaceSettings::Field::TEXT;   break;
+		case 1: field = SearchReplaceSettings::Field::STYLE;  break;
+		case 2: field = SearchReplaceSettings::Field::ACTOR;  break;
+		case 3: field = SearchReplaceSettings::Field::EFFECT; break;
+		default: field = SearchReplaceSettings::Field::TEXT;  break;
+	}
+
 	SearchReplaceSettings settings = {
 		match_text,
 		std::string(),
-		static_cast<SearchReplaceSettings::Field>(field_n),
+		field,
 		SearchReplaceSettings::Limit::ALL,
 		match_case,
 		mode == Mode::REGEXP,
