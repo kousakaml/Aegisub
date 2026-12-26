@@ -514,6 +514,37 @@ struct edit_bilingual_sync_active_side final : public validate_sel_nonempty {
 	}
 };
 
+struct edit_style_toggle_hime_hina final : public validate_sel_nonempty {
+	CMD_NAME("edit/style/toggle_hime_hina")
+	STR_MENU("Toggle Style (Hime <-> Hina)")
+	STR_DISP("Toggle Style (Hime <-> Hina)")
+	STR_HELP("Toggle selected lines' style between Hime and Hina without interrupting audio playback")
+
+	void operator()(agi::Context *c) override {
+		AssDialogue *active = c->selectionController->GetActiveLine();
+		if (!active) return;
+
+		// 以目前活動行決定目標樣式（未來要換人名改這兩行即可）
+		const std::string style_a = "Hime";
+		const std::string style_b = "Hina";
+		const std::string target = (active->Style.get() == style_a) ? style_b : style_a;
+
+		auto const& sel = c->selectionController->GetSelectedSet();
+		bool changed = false;
+		for (AssDialogue *line : sel) {
+			if (line->Style.get() != target) {
+				line->Style = target;
+				changed = true;
+			}
+		}
+
+		if (changed) {
+			// 只發送 COMMIT_DIAG_META，不影響時間軸與音訊播放狀態
+			c->ass->Commit(_("toggle style"), AssFile::COMMIT_DIAG_META, -1, sel.size() == 1 ? *sel.begin() : nullptr);
+		}
+	}
+};
+
 struct edit_color_primary final : public Command {
 	CMD_NAME("edit/color/primary")
 	CMD_ICON(button_color_one)
@@ -1363,6 +1394,7 @@ struct edit_insert_original final : public Command {
 namespace cmd {
 	void init_edit() {
 		reg(std::make_unique<edit_bilingual_sync_active_side>());
+		reg(std::make_unique<edit_style_toggle_hime_hina>());
 		reg(std::make_unique<edit_color_primary>());
 		reg(std::make_unique<edit_color_secondary>());
 		reg(std::make_unique<edit_color_outline>());
