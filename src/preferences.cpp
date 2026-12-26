@@ -43,9 +43,13 @@
 
 #include <libaegisub/hotkey.h>
 
+#include <memory>
+#include <tuple>
 #include <unordered_set>
+#include <vector>
 
 #include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/combobox.h>
 #include <wx/dc.h>
 #include <wx/event.h>
@@ -56,6 +60,7 @@
 #include <wx/spinctrl.h>
 #include <wx/statbox.h>
 #include <wx/stattext.h>
+#include <wx/textctrl.h>
 #include <wx/treebook.h>
 
 namespace {
@@ -156,6 +161,94 @@ void General_DefaultStyles(wxTreebook *book, Preferences *parent) {
 	p->OptionChoice(section, _("TTXT import"), catalogs, "Subtitle Format/TTXT/Default Style Catalog");
 	p->OptionChoice(section, _("Plain text import"), catalogs, "Subtitle Format/TXT/Default Style Catalog");
 
+	p->SetSizerAndFit(p->sizer);
+}
+
+void General_StyleToggle(wxTreebook *book, Preferences *parent) {
+	auto p = new OptionPage(book, parent, _("Style Toggle"), OptionPage::PAGE_SUB);
+
+	// 註冊這些設定名稱，讓「恢復預設值」能正確還原
+	parent->AddChangeableOption("Tool/Style Toggle/Pair A");
+	parent->AddChangeableOption("Tool/Style Toggle/Pair B");
+	parent->AddChangeableOption("Tool/Style Toggle/Extra Count");
+	for (int i = 1; i <= 10; ++i)
+		parent->AddChangeableOption("Tool/Style Toggle/Extra " + std::to_string(i));
+
+	// 區塊一：雙樣式切換
+	auto pair_box = p->PageSizer(_("Dual Style Toggle"));
+	pair_box.sizer->Add(new wxStaticText(pair_box.box, wxID_ANY, _("Pair A / B:")), 0, wxALIGN_CENTER_VERTICAL);
+	auto pair_row = new wxBoxSizer(wxHORIZONTAL);
+	auto pair_a_ctrl = new wxTextCtrl(pair_box.box, wxID_ANY, to_wx(OPT_GET("Tool/Style Toggle/Pair A")->GetString()));
+	auto pair_b_ctrl = new wxTextCtrl(pair_box.box, wxID_ANY, to_wx(OPT_GET("Tool/Style Toggle/Pair B")->GetString()));
+	pair_row->Add(pair_a_ctrl, 1, wxEXPAND | wxRIGHT, 6);
+	pair_row->Add(pair_b_ctrl, 1, wxEXPAND | wxRIGHT, 8);
+	pair_row->Add(new wxStaticText(pair_box.box, wxID_ANY, wxS("edit/style/toggle_pair")), 0, wxALIGN_CENTER_VERTICAL);
+	pair_box.sizer->Add(pair_row, 1, wxEXPAND);
+
+	// 區塊二：額外單一樣式設定 (1~10)
+	auto extra_box = p->PageSizer(_("Extra Style Presets"));
+	extra_box.sizer->Add(new wxStaticText(extra_box.box, wxID_ANY, _("Number of extra presets:")), 0, wxALIGN_CENTER_VERTICAL);
+
+	wxArrayString counts;
+	for (int i = 1; i <= 10; ++i)
+		counts.Add(std::to_string(i));
+	auto count_choice = new wxChoice(extra_box.box, wxID_ANY, wxDefaultPosition, wxDefaultSize, counts);
+	int saved_count = OPT_GET("Tool/Style Toggle/Extra Count")->GetInt();
+	if (saved_count < 1 || saved_count > 10) saved_count = 1;
+	count_choice->SetSelection(saved_count - 1);
+	extra_box.sizer->Add(count_choice, 0, wxALIGN_CENTER_VERTICAL);
+
+	auto rows = std::make_shared<std::vector<std::tuple<wxWindow*, wxTextCtrl*, wxWindow*>>>();
+	for (int i = 1; i <= 10; ++i) {
+		auto lbl = new wxStaticText(extra_box.box, wxID_ANY, wxString::Format(wxS("%d."), i));
+		std::string key = "Tool/Style Toggle/Extra " + std::to_string(i);
+		auto edit = new wxTextCtrl(extra_box.box, wxID_ANY, to_wx(OPT_GET(key.c_str())->GetString()));
+		auto hint = new wxStaticText(extra_box.box, wxID_ANY, wxString::Format(wxS("edit/style/toggle%d"), i));
+
+		auto row_wrap = new wxBoxSizer(wxHORIZONTAL);
+		row_wrap->Add(edit, 1, wxEXPAND | wxRIGHT, 8);
+		row_wrap->Add(hint, 0, wxALIGN_CENTER_VERTICAL);
+
+		extra_box.sizer->Add(lbl, 0, wxALIGN_CENTER_VERTICAL);
+		extra_box.sizer->Add(row_wrap, 1, wxEXPAND);
+
+		rows->emplace_back(lbl, edit, hint);
+	}
+
+	auto update_rows = [p, count_choice, rows]() {
+		int count = count_choice->GetSelection() + 1;
+		for (int i = 0; i < 10; ++i) {
+			bool show = (i < count);
+			std::get<0>((*rows)[i])->Show(show);
+			std::get<1>((*rows)[i])->Show(show);
+			std::get<2>((*rows)[i])->Show(show);
+		}
+		p->Layout();
+		if (p->GetParent()) p->GetParent()->Layout();
+	};
+
+	auto mark_dirty = [parent, pair_a_ctrl, pair_b_ctrl, count_choice, rows]() {
+		parent->AddPendingChange([pair_a_ctrl, pair_b_ctrl, count_choice, rows]() {
+			OPT_SET("Tool/Style Toggle/Pair A")->SetString(from_wx(pair_a_ctrl->GetValue()));
+			OPT_SET("Tool/Style Toggle/Pair B")->SetString(from_wx(pair_b_ctrl->GetValue()));
+			OPT_SET("Tool/Style Toggle/Extra Count")->SetInt(count_choice->GetSelection() + 1);
+			for (int i = 1; i <= 10; ++i) {
+				std::string key = "Tool/Style Toggle/Extra " + std::to_string(i);
+				OPT_SET(key.c_str())->SetString(from_wx(std::get<1>((*rows)[i - 1])->GetValue()));
+			}
+		});
+	};
+
+	pair_a_ctrl->Bind(wxEVT_TEXT, [mark_dirty](wxCommandEvent&) { mark_dirty(); });
+	pair_b_ctrl->Bind(wxEVT_TEXT, [mark_dirty](wxCommandEvent&) { mark_dirty(); });
+	count_choice->Bind(wxEVT_CHOICE, [update_rows, mark_dirty](wxCommandEvent&) {
+		update_rows();
+		mark_dirty();
+	});
+	for (auto const& r : *rows)
+		std::get<1>(r)->Bind(wxEVT_TEXT, [mark_dirty](wxCommandEvent&) { mark_dirty(); });
+
+	update_rows();
 	p->SetSizerAndFit(p->sizer);
 }
 
@@ -488,7 +581,7 @@ void Advanced_Audio(wxTreebook *book, Preferences *parent) {
 	wxArrayString error_modes_choice(4, error_modes);
 	p->OptionChoice(ffms, _("Audio indexing error handling mode"), error_modes_choice, "Provider/Audio/FFmpegSource/Decode Error Handling");
 
-	p->OptionAdd(ffms, _("Always index all audio tracks"), "Provider/FFmpegSource/Index All Tracks");
+	p->OptionAdd(ffms, _("Always index all audio tracks"), "Provider/Audio/FFmpegSource/Index All Tracks");
 #endif
 
 #ifdef WITH_PORTAUDIO
@@ -815,6 +908,7 @@ Preferences::Preferences(wxWindow *parent): wxDialog(parent, -1, _("Preferences"
 	book = new wxTreebook(this, -1, wxDefaultPosition, wxDefaultSize);
 	General(book, this);
 	General_DefaultStyles(book, this);
+	General_StyleToggle(book, this);
 	Audio(book, this);
 	Video(book, this);
 	Interface(book, this);
