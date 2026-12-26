@@ -64,6 +64,38 @@
 #include <wx/treebook.h>
 
 namespace {
+std::string safe_get_opt_string(std::string const& key, std::string const& fallback) {
+	try {
+		return OPT_GET(key)->GetString();
+	}
+	catch (...) {
+		return fallback;
+	}
+}
+
+int safe_get_opt_int(std::string const& key, int fallback) {
+	try {
+		return OPT_GET(key)->GetInt();
+	}
+	catch (...) {
+		return fallback;
+	}
+}
+
+void safe_set_opt_string(std::string const& key, std::string const& val) {
+	try {
+		OPT_SET(key)->SetString(val);
+	}
+	catch (...) {}
+}
+
+void safe_set_opt_int(std::string const& key, int val) {
+	try {
+		OPT_SET(key)->SetInt(val);
+	}
+	catch (...) {}
+}
+
 wxArrayString get_registered_commands() {
 	wxArrayString commands = to_wx(cmd::get_registered_commands());
 	commands.Sort();
@@ -167,19 +199,12 @@ void General_DefaultStyles(wxTreebook *book, Preferences *parent) {
 void General_StyleToggle(wxTreebook *book, Preferences *parent) {
 	auto p = new OptionPage(book, parent, _("Style Toggle"), OptionPage::PAGE_SUB);
 
-	// 註冊這些設定名稱，讓「恢復預設值」能正確還原
-	parent->AddChangeableOption("Tool/Style Toggle/Pair A");
-	parent->AddChangeableOption("Tool/Style Toggle/Pair B");
-	parent->AddChangeableOption("Tool/Style Toggle/Extra Count");
-	for (int i = 1; i <= 10; ++i)
-		parent->AddChangeableOption("Tool/Style Toggle/Extra " + std::to_string(i));
-
 	// 區塊一：雙樣式切換
 	auto pair_box = p->PageSizer(_("Dual Style Toggle"));
 	pair_box.sizer->Add(new wxStaticText(pair_box.box, wxID_ANY, _("Pair A / B:")), 0, wxALIGN_CENTER_VERTICAL);
 	auto pair_row = new wxBoxSizer(wxHORIZONTAL);
-	auto pair_a_ctrl = new wxTextCtrl(pair_box.box, wxID_ANY, to_wx(OPT_GET("Tool/Style Toggle/Pair A")->GetString()));
-	auto pair_b_ctrl = new wxTextCtrl(pair_box.box, wxID_ANY, to_wx(OPT_GET("Tool/Style Toggle/Pair B")->GetString()));
+	auto pair_a_ctrl = new wxTextCtrl(pair_box.box, wxID_ANY, to_wx(safe_get_opt_string("Tool/Style Toggle/Pair A", "Hime")));
+	auto pair_b_ctrl = new wxTextCtrl(pair_box.box, wxID_ANY, to_wx(safe_get_opt_string("Tool/Style Toggle/Pair B", "Hina")));
 	pair_row->Add(pair_a_ctrl, 1, wxEXPAND | wxRIGHT, 6);
 	pair_row->Add(pair_b_ctrl, 1, wxEXPAND | wxRIGHT, 8);
 	pair_row->Add(new wxStaticText(pair_box.box, wxID_ANY, wxS("edit/style/toggle_pair")), 0, wxALIGN_CENTER_VERTICAL);
@@ -193,7 +218,7 @@ void General_StyleToggle(wxTreebook *book, Preferences *parent) {
 	for (int i = 1; i <= 10; ++i)
 		counts.Add(std::to_string(i));
 	auto count_choice = new wxChoice(extra_box.box, wxID_ANY, wxDefaultPosition, wxDefaultSize, counts);
-	int saved_count = OPT_GET("Tool/Style Toggle/Extra Count")->GetInt();
+	int saved_count = safe_get_opt_int("Tool/Style Toggle/Extra Count", 2);
 	if (saved_count < 1 || saved_count > 10) saved_count = 1;
 	count_choice->SetSelection(saved_count - 1);
 	extra_box.sizer->Add(count_choice, 0, wxALIGN_CENTER_VERTICAL);
@@ -202,7 +227,8 @@ void General_StyleToggle(wxTreebook *book, Preferences *parent) {
 	for (int i = 1; i <= 10; ++i) {
 		auto lbl = new wxStaticText(extra_box.box, wxID_ANY, wxString::Format(wxS("%d."), i));
 		std::string key = "Tool/Style Toggle/Extra " + std::to_string(i);
-		auto edit = new wxTextCtrl(extra_box.box, wxID_ANY, to_wx(OPT_GET(key.c_str())->GetString()));
+		std::string def_val = (i == 1) ? "兩人" : (i == 2 ? "字卡" : "");
+		auto edit = new wxTextCtrl(extra_box.box, wxID_ANY, to_wx(safe_get_opt_string(key, def_val)));
 		auto hint = new wxStaticText(extra_box.box, wxID_ANY, wxString::Format(wxS("edit/style/toggle%d"), i));
 
 		auto row_wrap = new wxBoxSizer(wxHORIZONTAL);
@@ -229,12 +255,12 @@ void General_StyleToggle(wxTreebook *book, Preferences *parent) {
 
 	auto mark_dirty = [parent, pair_a_ctrl, pair_b_ctrl, count_choice, rows]() {
 		parent->AddPendingChange([pair_a_ctrl, pair_b_ctrl, count_choice, rows]() {
-			OPT_SET("Tool/Style Toggle/Pair A")->SetString(from_wx(pair_a_ctrl->GetValue()));
-			OPT_SET("Tool/Style Toggle/Pair B")->SetString(from_wx(pair_b_ctrl->GetValue()));
-			OPT_SET("Tool/Style Toggle/Extra Count")->SetInt(count_choice->GetSelection() + 1);
+			safe_set_opt_string("Tool/Style Toggle/Pair A", from_wx(pair_a_ctrl->GetValue()));
+			safe_set_opt_string("Tool/Style Toggle/Pair B", from_wx(pair_b_ctrl->GetValue()));
+			safe_set_opt_int("Tool/Style Toggle/Extra Count", count_choice->GetSelection() + 1);
 			for (int i = 1; i <= 10; ++i) {
 				std::string key = "Tool/Style Toggle/Extra " + std::to_string(i);
-				OPT_SET(key.c_str())->SetString(from_wx(std::get<1>((*rows)[i - 1])->GetValue()));
+				safe_set_opt_string(key, from_wx(std::get<1>((*rows)[i - 1])->GetValue()));
 			}
 		});
 	};
