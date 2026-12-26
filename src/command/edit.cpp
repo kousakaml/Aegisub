@@ -514,20 +514,23 @@ struct edit_bilingual_sync_active_side final : public validate_sel_nonempty {
 	}
 };
 
-struct edit_style_toggle_hime_hina final : public validate_sel_nonempty {
-	CMD_NAME("edit/style/toggle_hime_hina")
-	STR_MENU("Toggle Style (Hime <-> Hina)")
-	STR_DISP("Toggle Style (Hime <-> Hina)")
-	STR_HELP("Toggle selected lines' style between Hime and Hina without interrupting audio playback")
+// 通用雙樣式對調（讀取偏好設定中的 Pair A / Pair B）
+struct edit_style_toggle_pair final : public validate_sel_nonempty {
+	CMD_NAME("edit/style/toggle_pair")
+	STR_MENU("Toggle Style Pair (A <-> B)")
+	STR_DISP("Toggle Style Pair (A <-> B)")
+	STR_HELP("Toggle selected lines between the two styles configured in Preferences without interrupting audio playback")
 
 	void operator()(agi::Context *c) override {
 		AssDialogue *active = c->selectionController->GetActiveLine();
 		if (!active) return;
 
-		// 以目前活動行決定目標樣式（未來要換人名改這兩行即可）
-		const std::string style_a = "Hime";
-		const std::string style_b = "Hina";
-		const std::string target = (active->Style.get() == style_a) ? style_b : style_a;
+		std::string style_a = OPT_GET("Tool/Style Toggle/Pair A")->GetString();
+		std::string style_b = OPT_GET("Tool/Style Toggle/Pair B")->GetString();
+		if (style_a.empty() && style_b.empty()) return;
+
+		std::string target = (active->Style.get() == style_a) ? style_b : style_a;
+		if (target.empty()) return;
 
 		auto const& sel = c->selectionController->GetSelectedSet();
 		bool changed = false;
@@ -541,6 +544,45 @@ struct edit_style_toggle_hime_hina final : public validate_sel_nonempty {
 		if (changed) {
 			// 只發送 COMMIT_DIAG_META，不影響時間軸與音訊播放狀態
 			c->ass->Commit(_("toggle style"), AssFile::COMMIT_DIAG_META, -1, sel.size() == 1 ? *sel.begin() : nullptr);
+		}
+	}
+};
+
+// 通用單一樣式快速套用模板（N = 1 ~ 10）
+template<int N>
+struct edit_style_toggle_extra final : public validate_sel_nonempty {
+	static const char *cmd_name() {
+		static const std::string name = "edit/style/toggle" + std::to_string(N);
+		return name.c_str();
+	}
+	const char *name() const override { return cmd_name(); }
+
+	wxString StrMenu(const agi::Context *) const override {
+		return wxString::Format(_("Set Style Preset %d"), N);
+	}
+	wxString StrDisplay(const agi::Context *) const override {
+		return wxString::Format(_("Set Style Preset %d"), N);
+	}
+	wxString StrHelp() const override {
+		return wxString::Format(_("Apply custom style preset %d configured in Preferences without interrupting audio playback"), N);
+	}
+
+	void operator()(agi::Context *c) override {
+		std::string opt_key = "Tool/Style Toggle/Extra " + std::to_string(N);
+		std::string target = OPT_GET(opt_key.c_str())->GetString();
+		if (target.empty()) return;
+
+		auto const& sel = c->selectionController->GetSelectedSet();
+		bool changed = false;
+		for (AssDialogue *line : sel) {
+			if (line->Style.get() != target) {
+				line->Style = target;
+				changed = true;
+			}
+		}
+
+		if (changed) {
+			c->ass->Commit(_("set style"), AssFile::COMMIT_DIAG_META, -1, sel.size() == 1 ? *sel.begin() : nullptr);
 		}
 	}
 };
@@ -1394,7 +1436,17 @@ struct edit_insert_original final : public Command {
 namespace cmd {
 	void init_edit() {
 		reg(std::make_unique<edit_bilingual_sync_active_side>());
-		reg(std::make_unique<edit_style_toggle_hime_hina>());
+		reg(std::make_unique<edit_style_toggle_pair>());
+		reg(std::make_unique<edit_style_toggle_extra<1>>());
+		reg(std::make_unique<edit_style_toggle_extra<2>>());
+		reg(std::make_unique<edit_style_toggle_extra<3>>());
+		reg(std::make_unique<edit_style_toggle_extra<4>>());
+		reg(std::make_unique<edit_style_toggle_extra<5>>());
+		reg(std::make_unique<edit_style_toggle_extra<6>>());
+		reg(std::make_unique<edit_style_toggle_extra<7>>());
+		reg(std::make_unique<edit_style_toggle_extra<8>>());
+		reg(std::make_unique<edit_style_toggle_extra<9>>());
+		reg(std::make_unique<edit_style_toggle_extra<10>>());
 		reg(std::make_unique<edit_color_primary>());
 		reg(std::make_unique<edit_color_secondary>());
 		reg(std::make_unique<edit_color_outline>());
