@@ -578,6 +578,21 @@
 			},
 			"Maximized": false
 		},
+		"Style Toggle": {
+			"Pair A": "Hime",
+			"Pair B": "Hina",
+			"Extra Count": 2,
+			"Extra 1": "兩人",
+			"Extra 2": "字卡",
+			"Extra 3": "",
+			"Extra 4": "",
+			"Extra 5": "",
+			"Extra 6": "",
+			"Extra 7": "",
+			"Extra 8": "",
+			"Extra 9": "",
+			"Extra 10": ""
+		},
 		"Styling Assistant": {
 			"Last": {
 				"X": -1,
