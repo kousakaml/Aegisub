@@ -934,7 +934,7 @@ Preferences::Preferences(wxWindow *parent): wxDialog(parent, -1, _("Preferences"
 	book = new wxTreebook(this, -1, wxDefaultPosition, wxDefaultSize);
 	General(book, this);
 	General_DefaultStyles(book, this);
-	General_StyleToggle(book, this);
+	// General_StyleToggle(book, this);
 	Audio(book, this);
 	Video(book, this);
 	Interface(book, this);
