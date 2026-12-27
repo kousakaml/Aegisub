@@ -19,7 +19,7 @@
 // ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
 // LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
 // CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA OR PROFITS; OR BUSINESS
 // INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 // CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
@@ -53,6 +53,7 @@
 #include "project.h"
 #include "subs_controller.h"
 #include "subs_edit_box.h"
+#include "tag_snippets_panel.h"
 #include "utils.h"
 #include "version.h"
 #include "video_box.h"
@@ -65,6 +66,7 @@
 #include <wx/dnd.h>
 #include <wx/msgdlg.h>
 #include <wx/sizer.h>
+#include <wx/splitter.h>
 #include <wx/statline.h>
 #include <wx/sysopt.h>
 #include <wx/toolbar.h>
@@ -204,8 +206,69 @@ void FrameMain::InitContents() {
 	StartupLog("Create background panel");
 	auto Panel = new wxPanel(this, -1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxCLIP_CHILDREN);
 
+	StartupLog("Create bottom splitter (grid + tag snippets panel)");
+	auto bottom_splitter = new wxSplitterWindow(Panel, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE | wxSP_3DSASH);
+	bottom_splitter->SetMinimumPaneSize(120);
+	bottom_splitter->SetSashGravity(1.0); // 視窗縮放時保持右側標籤欄寬度不變
+
 	StartupLog("Create subtitles grid");
-	context->subsGrid = new BaseGrid(Panel, context.get());
+	context->subsGrid = new BaseGrid(bottom_splitter, context.get());
+
+	StartupLog("Create tag snippets panel");
+	auto tagPanel = new TagSnippetsPanel(bottom_splitter, context.get());
+
+	// 讀取記憶的寬度與開關狀態
+	int saved_width = 280;
+	bool show_tag_panel = true;
+	try {
+		saved_width = OPT_GET("Tool/Tag Panel/Width")->GetInt();
+		show_tag_panel = OPT_GET("Tool/Tag Panel/Show")->GetBool();
+	}
+	catch (...) {}
+	if (saved_width < 120) saved_width = 280;
+
+	if (show_tag_panel) {
+		bottom_splitter->SplitVertically(context->subsGrid, tagPanel, -saved_width);
+	}
+	else {
+		bottom_splitter->Initialize(context->subsGrid);
+		tagPanel->Hide();
+	}
+
+	// 拖曳分隔線時自動記住右側寬度
+	bottom_splitter->Bind(wxEVT_SPLITTER_SASH_POS_CHANGED, [bottom_splitter](wxSplitterEvent &evt) {
+		if (bottom_splitter->IsSplit()) {
+			int total_w = bottom_splitter->GetClientSize().GetWidth();
+			int right_w = total_w - evt.GetSashPosition();
+			if (right_w >= 120) {
+				try {
+					OPT_SET("Tool/Tag Panel/Width")->SetInt(right_w);
+				}
+				catch (...) {}
+			}
+		}
+		evt.Skip();
+	});
+
+	// 監聽頂部工具列按鈕切換顯示/隱藏
+	BindConnection(OPT_SUB("Tool/Tag Panel/Show", [bottom_splitter, tagPanel, grid = context->subsGrid](agi::OptionValue const& opt) {
+		bool show = opt.GetBool();
+		if (show && !bottom_splitter->IsSplit()) {
+			int w = 280;
+			try {
+				w = OPT_GET("Tool/Tag Panel/Width")->GetInt();
+			}
+			catch (...) {}
+			if (w < 120) w = 280;
+			tagPanel->Show();
+			bottom_splitter->SplitVertically(grid, tagPanel, -w);
+		}
+		else if (!show && bottom_splitter->IsSplit()) {
+			bottom_splitter->Unsplit(tagPanel);
+			tagPanel->Hide();
+		}
+		bottom_splitter->Layout();
+	}));
 
 	StartupLog("Create video box");
 	videoBox = new VideoBox(Panel, false, context.get());
@@ -230,7 +293,7 @@ void FrameMain::InitContents() {
 	MainSizer = new wxBoxSizer(wxVERTICAL);
 	MainSizer->Add(new wxStaticLine(Panel),0,wxEXPAND,0);
 	MainSizer->Add(TopSizer,0,wxEXPAND,0);
-	MainSizer->Add(context->subsGrid,1,wxEXPAND,0);
+	MainSizer->Add(bottom_splitter,1,wxEXPAND,0);
 	Panel->SetSizer(MainSizer);
 
 	StartupLog("Perform layout");
