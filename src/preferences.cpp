@@ -43,6 +43,7 @@
 
 #include <libaegisub/hotkey.h>
 
+#include <exception>
 #include <memory>
 #include <tuple>
 #include <unordered_set>
@@ -948,7 +949,14 @@ Preferences::Preferences(wxWindow *parent): wxDialog(parent, -1, _("Preferences"
 
 	book->Fit();
 
-	book->ChangeSelection(OPT_GET("Tool/Preferences/Page")->GetInt());
+	int page = 0;
+	try {
+		page = OPT_GET("Tool/Preferences/Page")->GetInt();
+	}
+	catch (...) {}
+	if (page < 0 || page >= static_cast<int>(book->GetPageCount()))
+		page = 0;
+	book->ChangeSelection(page);
 	book->Bind(wxEVT_TREEBOOK_PAGE_CHANGED, [](wxBookCtrlEvent &evt) {
 		OPT_SET("Tool/Preferences/Page")->SetInt(evt.GetSelection());
 	});
@@ -979,5 +987,13 @@ Preferences::Preferences(wxWindow *parent): wxDialog(parent, -1, _("Preferences"
 }
 
 void ShowPreferences(wxWindow *parent) {
-	while (Preferences(parent).ShowModal() < 0);
+	try {
+		while (Preferences(parent).ShowModal() < 0);
+	}
+	catch (std::exception const& e) {
+		wxMessageBox(to_wx(e.what()), _("Preferences Error"), wxOK | wxICON_ERROR, parent);
+	}
+	catch (...) {
+		wxMessageBox(wxS("Unknown error opening Preferences"), _("Preferences Error"), wxOK | wxICON_ERROR, parent);
+	}
 }
