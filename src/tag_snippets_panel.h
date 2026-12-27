@@ -10,11 +10,17 @@ namespace agi { struct Context; }
 class wxButton;
 class wxChoice;
 class wxScrolledWindow;
-class wxWrapSizer;
+
+enum class TagSnippetType {
+	Tag = 0,       // 特效標籤（加在當前行開頭）
+	Dialogue = 1,  // 完整時間軸（以當前行開始時間為基準平移並插入後方）
+	Copy = 2       // 純複製（複製到剪貼簿）
+};
 
 struct TagSnippetItem {
 	std::string name;
 	std::string content;
+	TagSnippetType type = TagSnippetType::Tag;
 };
 
 struct TagSnippetCategory {
@@ -28,7 +34,6 @@ class TagSnippetsPanel final : public wxPanel {
 	wxChoice *category_choice = nullptr;
 	wxButton *edit_button = nullptr;
 	wxScrolledWindow *scroll_win = nullptr;
-	wxWrapSizer *buttons_sizer = nullptr;
 
 	std::vector<TagSnippetCategory> categories;
 	int current_cat_index = 0;
@@ -39,7 +44,10 @@ class TagSnippetsPanel final : public wxPanel {
 
 	void RebuildCategoryChoice();
 	void RebuildTagButtons();
+	void ApplyItem(TagSnippetItem const& item);
 	void ApplyTagToSelectedLines(std::string const& tag_text);
+	void InsertDialogueBlock(std::string const& raw_lines);
+	void CopyToClipboard(std::string const& text);
 
 	void OnCategoryChanged(wxCommandEvent&);
 	void OnEditClicked(wxCommandEvent&);
