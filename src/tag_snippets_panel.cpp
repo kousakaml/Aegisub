@@ -20,7 +20,6 @@
 #include <wx/stdpaths.h>
 #include <wx/textctrl.h>
 #include <wx/textdlg.h>
-#include <wx/wrapsizer.h>
 
 #include <fstream>
 #include <sstream>
@@ -70,9 +69,16 @@ void safe_set_opt_str(std::string const& key, std::string const& val) {
 	catch (...) {}
 }
 
-// 獨立的「標籤管理器」視窗
+// 獨立的「標籤管理器」視窗（按 OK 才會真正儲存並套用到主面板，支援 Ctrl+Z 復原）
 class TagSnippetsManagerDialog final : public wxDialog {
+	struct UndoState {
+		std::vector<TagSnippetCategory> cats;
+		int cur_cat;
+		int cur_item;
+	};
+
 	std::vector<TagSnippetCategory> cats;
+	std::vector<UndoState> undo_stack;
 	int cur_cat = 0;
 	int cur_item = -1;
 	bool updating_ui = false;
@@ -81,6 +87,23 @@ class TagSnippetsManagerDialog final : public wxDialog {
 	wxListBox *item_list = nullptr;
 	wxTextCtrl *name_edit = nullptr;
 	wxTextCtrl *content_edit = nullptr;
+
+	void PushUndo() {
+		if (undo_stack.size() >= 50)
+			undo_stack.erase(undo_stack.begin());
+		undo_stack.push_back({ cats, cur_cat, cur_item });
+	}
+
+	void DoUndo() {
+		if (undo_stack.empty()) return;
+		UndoState st = std::move(undo_stack.back());
+		undo_stack.pop_back();
+		cats = std::move(st.cats);
+		cur_cat = st.cur_cat;
+		cur_item = st.cur_item;
+		RefreshCatChoice();
+		RefreshItemList();
+	}
 
 	void RefreshCatChoice() {
 		updating_ui = true;
@@ -201,6 +224,18 @@ public:
 		SetSizer(main_sizer);
 		CenterOnParent();
 
+		// 視窗內支援 Ctrl+Z 復原列表操作（輸入框焦點時仍使用文字框原本的復原）
+		Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent &evt) {
+			if (evt.ControlDown() && !evt.ShiftDown() && (evt.GetKeyCode() == 'Z' || evt.GetKeyCode() == 'z')) {
+				wxWindow *focused = wxWindow::FindFocus();
+				if (focused != name_edit && focused != content_edit) {
+					DoUndo();
+					return;
+				}
+			}
+			evt.Skip();
+		});
+
 		// 綁定事件
 		cat_choice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
 			if (updating_ui) return;
@@ -214,6 +249,7 @@ public:
 			if (dlg.ShowModal() == wxID_OK) {
 				std::string n = from_wx(dlg.GetValue().Trim(true).Trim(false));
 				if (n.empty()) return;
+				PushUndo();
 				cats.push_back({ n, {} });
 				cur_cat = static_cast<int>(cats.size()) - 1;
 				cur_item = -1;
@@ -228,6 +264,7 @@ public:
 			if (dlg.ShowModal() == wxID_OK) {
 				std::string n = from_wx(dlg.GetValue().Trim(true).Trim(false));
 				if (n.empty()) return;
+				PushUndo();
 				cats[cur_cat].name = n;
 				RefreshCatChoice();
 			}
@@ -239,6 +276,7 @@ public:
 				return;
 			}
 			if (wxMessageBox(wxS("確定要刪除此分類及其中的所有標籤嗎？"), wxS("刪除分類"), wxYES_NO | wxICON_WARNING, this) == wxYES) {
+				PushUndo();
 				cats.erase(cats.begin() + cur_cat);
 				if (cur_cat >= static_cast<int>(cats.size()))
 					cur_cat = static_cast<int>(cats.size()) - 1;
@@ -256,7 +294,8 @@ public:
 
 		btn_add->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
 			if (cur_cat < 0) return;
-			cats[cur_cat].items.push_back({ "新標籤", "{\\fad(200,200)}" });
+			PushUndo();
+			cats[cur_cat].items.push_back({ "新標籤", "" });
 			cur_item = static_cast<int>(cats[cur_cat].items.size()) - 1;
 			RefreshItemList();
 			name_edit->SetFocus();
@@ -265,6 +304,7 @@ public:
 
 		btn_dup->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
 			if (cur_cat < 0 || cur_item < 0) return;
+			PushUndo();
 			auto copy = cats[cur_cat].items[cur_item];
 			copy.name += " - 複製";
 			cats[cur_cat].items.insert(cats[cur_cat].items.begin() + cur_item + 1, copy);
@@ -274,6 +314,7 @@ public:
 
 		btn_del->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
 			if (cur_cat < 0 || cur_item < 0) return;
+			PushUndo();
 			cats[cur_cat].items.erase(cats[cur_cat].items.begin() + cur_item);
 			if (cur_item >= static_cast<int>(cats[cur_cat].items.size()))
 				cur_item = static_cast<int>(cats[cur_cat].items.size()) - 1;
@@ -282,6 +323,7 @@ public:
 
 		btn_up->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
 			if (cur_cat < 0 || cur_item <= 0) return;
+			PushUndo();
 			std::swap(cats[cur_cat].items[cur_item], cats[cur_cat].items[cur_item - 1]);
 			--cur_item;
 			RefreshItemList();
@@ -289,6 +331,7 @@ public:
 
 		btn_dn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
 			if (cur_cat < 0 || cur_item < 0 || cur_item + 1 >= static_cast<int>(cats[cur_cat].items.size())) return;
+			PushUndo();
 			std::swap(cats[cur_cat].items[cur_item], cats[cur_cat].items[cur_item + 1]);
 			++cur_item;
 			RefreshItemList();
@@ -385,16 +428,17 @@ void TagSnippetsPanel::RebuildCategoryChoice() {
 }
 
 void TagSnippetsPanel::RebuildTagButtons() {
-	buttons_sizer->Clear(true);
+	auto *sizer = scroll_win->GetSizer();
+	sizer->Clear(true);
 	if (current_cat_index >= 0 && current_cat_index < static_cast<int>(categories.size())) {
 		for (auto const& it : categories[current_cat_index].items) {
-			auto *btn = new wxButton(scroll_win, wxID_ANY, to_wx(it.name));
+			auto *btn = new wxButton(scroll_win, wxID_ANY, to_wx(it.name), wxDefaultPosition, wxDefaultSize, wxBU_LEFT | wxBU_EXACTFIT);
 			btn->SetToolTip(to_wx(it.content));
 			std::string tag_content = it.content;
 			btn->Bind(wxEVT_BUTTON, [this, tag_content](wxCommandEvent&) {
 				ApplyTagToSelectedLines(tag_content);
 			});
-			buttons_sizer->Add(btn, 0, wxALL, 3);
+			sizer->Add(btn, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 4);
 		}
 	}
 	scroll_win->FitInside();
@@ -448,12 +492,18 @@ TagSnippetsPanel::TagSnippetsPanel(wxWindow *parent, agi::Context *c)
 	top_bar->Add(edit_button, 0);
 	main_sizer->Add(top_bar, 0, wxEXPAND | wxALL, 6);
 
-	// 下方：可捲動、自動換行的標籤按鈕區
+	// 下方：單欄垂直排列、可上下滾動的標籤按鈕區
 	scroll_win = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL);
-	scroll_win->SetScrollRate(0, 10);
-	buttons_sizer = new wxWrapSizer(wxHORIZONTAL);
-	scroll_win->SetSizer(buttons_sizer);
-	main_sizer->Add(scroll_win, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 4);
+	scroll_win->SetScrollRate(0, 12);
+	auto *list_sizer = new wxBoxSizer(wxVERTICAL);
+	scroll_win->SetSizer(list_sizer);
+	main_sizer->Add(scroll_win, 1, wxEXPAND | wxBOTTOM, 4);
+
+	scroll_win->Bind(wxEVT_SIZE, [this](wxSizeEvent &evt) {
+		scroll_win->FitInside();
+		scroll_win->Layout();
+		evt.Skip();
+	});
 
 	SetSizer(main_sizer);
 
