@@ -21,7 +21,7 @@
 // ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
 // LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
 // CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA OR PROFITS; OR BUSINESS
 // INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 // CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
@@ -525,8 +525,15 @@ struct edit_style_toggle_pair final : public validate_sel_nonempty {
 		AssDialogue *active = c->selectionController->GetActiveLine();
 		if (!active) return;
 
-		std::string style_a = OPT_GET("Tool/Style Toggle/Pair A")->GetString();
-		std::string style_b = OPT_GET("Tool/Style Toggle/Pair B")->GetString();
+		std::string style_a;
+		std::string style_b;
+		try {
+			style_a = OPT_GET("Tool/Style Toggle/Pair A")->GetString();
+			style_b = OPT_GET("Tool/Style Toggle/Pair B")->GetString();
+		}
+		catch (...) {
+			return;
+		}
 		if (style_a.empty() && style_b.empty()) return;
 
 		std::string target = (active->Style.get() == style_a) ? style_b : style_a;
@@ -548,44 +555,55 @@ struct edit_style_toggle_pair final : public validate_sel_nonempty {
 	}
 };
 
-// 通用單一樣式快速套用模板（N = 1 ~ 10）
-template<int N>
-struct edit_style_toggle_extra final : public validate_sel_nonempty {
-	static const char *cmd_name() {
-		static const std::string name = "edit/style/toggle" + std::to_string(N);
-		return name.c_str();
+// 共用的單一樣式套用輔助函式（不中斷音訊播放）
+static void apply_style_preset(agi::Context *c, int preset_idx) {
+	std::string opt_key = "Tool/Style Toggle/Extra " + std::to_string(preset_idx);
+	std::string target;
+	try {
+		target = OPT_GET(opt_key.c_str())->GetString();
 	}
-	const char *name() const override { return cmd_name(); }
-
-	wxString StrMenu(const agi::Context *) const override {
-		return wxString::Format(_("Set Style Preset %d"), N);
+	catch (...) {
+		return;
 	}
-	wxString StrDisplay(const agi::Context *) const override {
-		return wxString::Format(_("Set Style Preset %d"), N);
-	}
-	wxString StrHelp() const override {
-		return wxString::Format(_("Apply custom style preset %d configured in Preferences without interrupting audio playback"), N);
-	}
+	if (target.empty()) return;
 
-	void operator()(agi::Context *c) override {
-		std::string opt_key = "Tool/Style Toggle/Extra " + std::to_string(N);
-		std::string target = OPT_GET(opt_key.c_str())->GetString();
-		if (target.empty()) return;
-
-		auto const& sel = c->selectionController->GetSelectedSet();
-		bool changed = false;
-		for (AssDialogue *line : sel) {
-			if (line->Style.get() != target) {
-				line->Style = target;
-				changed = true;
-			}
-		}
-
-		if (changed) {
-			c->ass->Commit(_("set style"), AssFile::COMMIT_DIAG_META, -1, sel.size() == 1 ? *sel.begin() : nullptr);
+	auto const& sel = c->selectionController->GetSelectedSet();
+	bool changed = false;
+	for (AssDialogue *line : sel) {
+		if (line->Style.get() != target) {
+			line->Style = target;
+			changed = true;
 		}
 	}
+
+	if (changed) {
+		c->ass->Commit(_("set style"), AssFile::COMMIT_DIAG_META, -1, sel.size() == 1 ? *sel.begin() : nullptr);
+	}
+}
+
+#define DEFINE_STYLE_TOGGLE_EXTRA(N) \
+struct edit_style_toggle_extra_##N final : public validate_sel_nonempty { \
+	CMD_NAME("edit/style/toggle" #N) \
+	STR_MENU("Set Style Preset " #N) \
+	STR_DISP("Set Style Preset " #N) \
+	STR_HELP("Apply custom style preset " #N " configured in Preferences without interrupting audio playback") \
+	void operator()(agi::Context *c) override { \
+		apply_style_preset(c, N); \
+	} \
 };
+
+DEFINE_STYLE_TOGGLE_EXTRA(1)
+DEFINE_STYLE_TOGGLE_EXTRA(2)
+DEFINE_STYLE_TOGGLE_EXTRA(3)
+DEFINE_STYLE_TOGGLE_EXTRA(4)
+DEFINE_STYLE_TOGGLE_EXTRA(5)
+DEFINE_STYLE_TOGGLE_EXTRA(6)
+DEFINE_STYLE_TOGGLE_EXTRA(7)
+DEFINE_STYLE_TOGGLE_EXTRA(8)
+DEFINE_STYLE_TOGGLE_EXTRA(9)
+DEFINE_STYLE_TOGGLE_EXTRA(10)
+
+#undef DEFINE_STYLE_TOGGLE_EXTRA
 
 struct edit_color_primary final : public Command {
 	CMD_NAME("edit/color/primary")
@@ -1437,16 +1455,16 @@ namespace cmd {
 	void init_edit() {
 		reg(std::make_unique<edit_bilingual_sync_active_side>());
 		reg(std::make_unique<edit_style_toggle_pair>());
-		reg(std::make_unique<edit_style_toggle_extra<1>>());
-		reg(std::make_unique<edit_style_toggle_extra<2>>());
-		reg(std::make_unique<edit_style_toggle_extra<3>>());
-		reg(std::make_unique<edit_style_toggle_extra<4>>());
-		reg(std::make_unique<edit_style_toggle_extra<5>>());
-		reg(std::make_unique<edit_style_toggle_extra<6>>());
-		reg(std::make_unique<edit_style_toggle_extra<7>>());
-		reg(std::make_unique<edit_style_toggle_extra<8>>());
-		reg(std::make_unique<edit_style_toggle_extra<9>>());
-		reg(std::make_unique<edit_style_toggle_extra<10>>());
+		reg(std::make_unique<edit_style_toggle_extra_1>());
+		reg(std::make_unique<edit_style_toggle_extra_2>());
+		reg(std::make_unique<edit_style_toggle_extra_3>());
+		reg(std::make_unique<edit_style_toggle_extra_4>());
+		reg(std::make_unique<edit_style_toggle_extra_5>());
+		reg(std::make_unique<edit_style_toggle_extra_6>());
+		reg(std::make_unique<edit_style_toggle_extra_7>());
+		reg(std::make_unique<edit_style_toggle_extra_8>());
+		reg(std::make_unique<edit_style_toggle_extra_9>());
+		reg(std::make_unique<edit_style_toggle_extra_10>());
 		reg(std::make_unique<edit_color_primary>());
 		reg(std::make_unique<edit_color_secondary>());
 		reg(std::make_unique<edit_color_outline>());
