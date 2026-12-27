@@ -15,17 +15,16 @@
 //     may be used to endorse or promote products derived from this software
 //     without specific prior written permission.
 //
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// THIS SOFTWARE IS PROVIDED "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+// INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
+// FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+// COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+// INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+// NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
+// OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+// NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE,
+// EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //
 // Aegisub Project http://www.aegisub.org/
 
@@ -38,6 +37,7 @@
 #include "../dialogs.h"
 #include "../include/aegisub/context.h"
 #include "../libresrc/libresrc.h"
+#include "../options.h"
 #include "../resolution_resampler.h"
 #include "../video_controller.h"
 
@@ -153,6 +153,32 @@ struct tool_style_manager final : public Command {
 
 	void operator()(agi::Context *c) override {
 		ShowStyleManagerDialog(c);
+	}
+};
+
+struct tool_tag_panel_toggle final : public Command {
+	CMD_NAME("tool/tag_panel/toggle")
+	CMD_ICON(style_toolbutton)
+	STR_MENU("Toggle Tag Snippets Panel")
+	STR_DISP("Tag Panel")
+	STR_HELP("Show or hide the Tag Snippets side panel")
+	CMD_TYPE(COMMAND_TOGGLE)
+
+	bool IsActive(const agi::Context *) override {
+		try {
+			return OPT_GET("Tool/Tag Panel/Show")->GetBool();
+		}
+		catch (...) {
+			return false;
+		}
+	}
+
+	void operator()(agi::Context *) override {
+		try {
+			bool cur = OPT_GET("Tool/Tag Panel/Show")->GetBool();
+			OPT_SET("Tool/Tag Panel/Show")->SetBool(!cur);
+		}
+		catch (...) {}
 	}
 };
 
@@ -272,6 +298,7 @@ namespace cmd {
 		reg(std::make_unique<tool_styling_assistant_commit>());
 		reg(std::make_unique<tool_styling_assistant_preview>());
 		reg(std::make_unique<tool_style_manager>());
+		reg(std::make_unique<tool_tag_panel_toggle>());
 		reg(std::make_unique<tool_time_kanji>());
 		reg(std::make_unique<tool_time_postprocess>());
 		reg(std::make_unique<tool_translation_assistant>());
