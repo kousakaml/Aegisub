@@ -198,49 +198,61 @@ void General_DefaultStyles(wxTreebook *book, Preferences *parent) {
 }
 
 void General_StyleToggle(wxTreebook *book, Preferences *parent) {
-	auto p = new OptionPage(book, parent, _("Style Toggle"), OptionPage::PAGE_SUB);
+	auto p = new OptionPage(book, parent, wxS("樣式切換"), OptionPage::PAGE_SUB);
 
 	// 區塊一：雙樣式切換
-	auto pair_box = p->PageSizer(_("Dual Style Toggle"));
-	pair_box.sizer->Add(new wxStaticText(pair_box.box, wxID_ANY, _("Pair A / B:")), 0, wxALIGN_CENTER_VERTICAL);
+	auto pair_static = new wxStaticBoxSizer(wxVERTICAL, p, wxS("雙樣式切換"));
+	auto pair_box = pair_static->GetStaticBox();
 	auto pair_row = new wxBoxSizer(wxHORIZONTAL);
-	auto pair_a_ctrl = new wxTextCtrl(pair_box.box, wxID_ANY, to_wx(safe_get_opt_string("Tool/Style Toggle/Pair A", "Hime")));
-	auto pair_b_ctrl = new wxTextCtrl(pair_box.box, wxID_ANY, to_wx(safe_get_opt_string("Tool/Style Toggle/Pair B", "Hina")));
-	pair_row->Add(pair_a_ctrl, 1, wxEXPAND | wxRIGHT, 6);
-	pair_row->Add(pair_b_ctrl, 1, wxEXPAND | wxRIGHT, 8);
-	pair_row->Add(new wxStaticText(pair_box.box, wxID_ANY, wxS("edit/style/toggle_pair")), 0, wxALIGN_CENTER_VERTICAL);
-	pair_box.sizer->Add(pair_row, 1, wxEXPAND);
 
-	// 區塊二：額外單一樣式設定 (1~10)
-	auto extra_box = p->PageSizer(_("Extra Style Presets"));
-	extra_box.sizer->Add(new wxStaticText(extra_box.box, wxID_ANY, _("Number of extra presets:")), 0, wxALIGN_CENTER_VERTICAL);
+	pair_row->Add(new wxStaticText(pair_box, wxID_ANY, wxS("雙樣式 A / B：")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+	auto pair_a_ctrl = new wxTextCtrl(pair_box, wxID_ANY, to_wx(safe_get_opt_string("Tool/Style Toggle/Pair A", "Hime")), wxDefaultPosition, wxSize(110, -1));
+	auto pair_b_ctrl = new wxTextCtrl(pair_box, wxID_ANY, to_wx(safe_get_opt_string("Tool/Style Toggle/Pair B", "Hina")), wxDefaultPosition, wxSize(110, -1));
+	auto pair_hint = new wxTextCtrl(pair_box, wxID_ANY, wxS("edit/style/toggle_pair"), wxDefaultPosition, wxSize(160, -1), wxTE_READONLY);
+
+	pair_row->Add(pair_a_ctrl, 0, wxEXPAND | wxRIGHT, 6);
+	pair_row->Add(pair_b_ctrl, 0, wxEXPAND | wxRIGHT, 10);
+	pair_row->Add(pair_hint, 0, wxALIGN_CENTER_VERTICAL);
+	pair_static->Add(pair_row, 0, wxALL | wxEXPAND, 8);
+	p->sizer->Add(pair_static, 0, wxEXPAND | wxBOTTOM, 8);
+
+	// 區塊二：額外單一樣式預設 (1~10)
+	auto extra_static = new wxStaticBoxSizer(wxVERTICAL, p, wxS("額外樣式預設"));
+	auto extra_box = extra_static->GetStaticBox();
+
+	auto count_row = new wxBoxSizer(wxHORIZONTAL);
+	count_row->Add(new wxStaticText(extra_box, wxID_ANY, wxS("額外設定數量：")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
 
 	wxArrayString counts;
 	for (int i = 1; i <= 10; ++i)
 		counts.Add(std::to_string(i));
-	auto count_choice = new wxChoice(extra_box.box, wxID_ANY, wxDefaultPosition, wxDefaultSize, counts);
+	auto count_choice = new wxChoice(extra_box, wxID_ANY, wxDefaultPosition, wxDefaultSize, counts);
 	int saved_count = safe_get_opt_int("Tool/Style Toggle/Extra Count", 2);
 	if (saved_count < 1 || saved_count > 10) saved_count = 1;
 	count_choice->SetSelection(saved_count - 1);
-	extra_box.sizer->Add(count_choice, 0, wxALIGN_CENTER_VERTICAL);
+	count_row->Add(count_choice, 0, wxALIGN_CENTER_VERTICAL);
+	extra_static->Add(count_row, 0, wxALL, 8);
+
+	// 使用 3 欄排版，讓「1.」緊貼輸入框
+	auto grid = new wxFlexGridSizer(3, 6, 8);
+	grid->AddGrowableCol(1, 1);
 
 	auto rows = std::make_shared<std::vector<std::tuple<wxWindow*, wxTextCtrl*, wxWindow*>>>();
 	for (int i = 1; i <= 10; ++i) {
-		auto lbl = new wxStaticText(extra_box.box, wxID_ANY, wxString::Format(wxS("%d."), i));
+		auto lbl = new wxStaticText(extra_box, wxID_ANY, wxString::Format(wxS("%d."), i));
 		std::string key = "Tool/Style Toggle/Extra " + std::to_string(i);
 		std::string def_val = (i == 1) ? "兩人" : (i == 2 ? "字卡" : "");
-		auto edit = new wxTextCtrl(extra_box.box, wxID_ANY, to_wx(safe_get_opt_string(key, def_val)));
-		auto hint = new wxStaticText(extra_box.box, wxID_ANY, wxString::Format(wxS("edit/style/toggle%d"), i));
+		auto edit = new wxTextCtrl(extra_box, wxID_ANY, to_wx(safe_get_opt_string(key, def_val)), wxDefaultPosition, wxSize(160, -1));
+		auto hint = new wxTextCtrl(extra_box, wxID_ANY, wxString::Format(wxS("edit/style/toggle%d"), i), wxDefaultPosition, wxSize(150, -1), wxTE_READONLY);
 
-		auto row_wrap = new wxBoxSizer(wxHORIZONTAL);
-		row_wrap->Add(edit, 1, wxEXPAND | wxRIGHT, 8);
-		row_wrap->Add(hint, 0, wxALIGN_CENTER_VERTICAL);
-
-		extra_box.sizer->Add(lbl, 0, wxALIGN_CENTER_VERTICAL);
-		extra_box.sizer->Add(row_wrap, 1, wxEXPAND);
+		grid->Add(lbl, 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT);
+		grid->Add(edit, 1, wxEXPAND);
+		grid->Add(hint, 0, wxALIGN_CENTER_VERTICAL);
 
 		rows->emplace_back(lbl, edit, hint);
 	}
+	extra_static->Add(grid, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 8);
+	p->sizer->Add(extra_static, 0, wxEXPAND);
 
 	auto update_rows = [p, count_choice, rows]() {
 		int count = count_choice->GetSelection() + 1;
