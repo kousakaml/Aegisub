@@ -3,9 +3,11 @@
 #include "ass_dialogue.h"
 #include "ass_file.h"
 #include "compat.h"
+#include "frame_main.h"
 #include "include/aegisub/context.h"
 #include "options.h"
 #include "selection_controller.h"
+#include "utils.h"
 
 #include <wx/button.h>
 #include <wx/choice.h>
@@ -22,6 +24,7 @@
 #include <wx/textdlg.h>
 
 #include <fstream>
+#include <memory>
 #include <sstream>
 
 namespace {
@@ -86,6 +89,7 @@ class TagSnippetsManagerDialog final : public wxDialog {
 	wxChoice *cat_choice = nullptr;
 	wxListBox *item_list = nullptr;
 	wxTextCtrl *name_edit = nullptr;
+	wxChoice *type_choice = nullptr;
 	wxTextCtrl *content_edit = nullptr;
 
 	void PushUndo() {
@@ -144,13 +148,17 @@ class TagSnippetsManagerDialog final : public wxDialog {
 		bool has_item = (cur_cat >= 0 && cur_cat < static_cast<int>(cats.size()) &&
 			cur_item >= 0 && cur_item < static_cast<int>(cats[cur_cat].items.size()));
 		name_edit->Enable(has_item);
+		type_choice->Enable(has_item);
 		content_edit->Enable(has_item);
 		if (has_item) {
-			name_edit->ChangeValue(to_wx(cats[cur_cat].items[cur_item].name));
-			content_edit->ChangeValue(to_wx(cats[cur_cat].items[cur_item].content));
+			auto const& it = cats[cur_cat].items[cur_item];
+			name_edit->ChangeValue(to_wx(it.name));
+			type_choice->SetSelection(static_cast<int>(it.type));
+			content_edit->ChangeValue(to_wx(it.content));
 		}
 		else {
 			name_edit->ChangeValue("");
+			type_choice->SetSelection(0);
 			content_edit->ChangeValue("");
 		}
 		updating_ui = false;
@@ -158,7 +166,7 @@ class TagSnippetsManagerDialog final : public wxDialog {
 
 public:
 	TagSnippetsManagerDialog(wxWindow *parent, std::vector<TagSnippetCategory> initial_cats, int initial_cat)
-		: wxDialog(parent, wxID_ANY, wxS("標籤管理器"), wxDefaultPosition, wxSize(640, 440), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
+		: wxDialog(parent, wxID_ANY, wxS("標籤管理器"), wxDefaultPosition, wxSize(660, 460), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
 		, cats(std::move(initial_cats))
 		, cur_cat(initial_cat)
 	{
@@ -188,7 +196,7 @@ public:
 		auto *item_box = item_static->GetStaticBox();
 
 		auto *left_col = new wxBoxSizer(wxVERTICAL);
-		item_list = new wxListBox(item_box, wxID_ANY, wxDefaultPosition, wxSize(200, 220));
+		item_list = new wxListBox(item_box, wxID_ANY, wxDefaultPosition, wxSize(200, 240));
 		auto *left_btns = new wxBoxSizer(wxHORIZONTAL);
 		auto *btn_up = new wxButton(item_box, wxID_ANY, wxS("▲"), wxDefaultPosition, wxSize(34, -1));
 		auto *btn_dn = new wxButton(item_box, wxID_ANY, wxS("▼"), wxDefaultPosition, wxSize(34, -1));
@@ -208,9 +216,19 @@ public:
 		auto *right_col = new wxBoxSizer(wxVERTICAL);
 		right_col->Add(new wxStaticText(item_box, wxID_ANY, wxS("標籤名稱：")), 0, wxBOTTOM, 4);
 		name_edit = new wxTextCtrl(item_box, wxID_ANY);
-		right_col->Add(name_edit, 0, wxEXPAND | wxBOTTOM, 10);
+		right_col->Add(name_edit, 0, wxEXPAND | wxBOTTOM, 8);
 
-		right_col->Add(new wxStaticText(item_box, wxID_ANY, wxS("標籤內容 (ASS Tag)：")), 0, wxBOTTOM, 4);
+		auto *type_row = new wxBoxSizer(wxHORIZONTAL);
+		type_row->Add(new wxStaticText(item_box, wxID_ANY, wxS("類型：")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+		wxArrayString types;
+		types.Add(wxS("特效標籤（插入開頭）"));
+		types.Add(wxS("完整時間軸（基準平移插入）"));
+		types.Add(wxS("純複製（複製到剪貼簿）"));
+		type_choice = new wxChoice(item_box, wxID_ANY, wxDefaultPosition, wxDefaultSize, types);
+		type_row->Add(type_choice, 1, wxEXPAND);
+		right_col->Add(type_row, 0, wxEXPAND | wxBOTTOM, 8);
+
+		right_col->Add(new wxStaticText(item_box, wxID_ANY, wxS("內容：")), 0, wxBOTTOM, 4);
 		content_edit = new wxTextCtrl(item_box, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE);
 		right_col->Add(content_edit, 1, wxEXPAND);
 
@@ -295,7 +313,7 @@ public:
 		btn_add->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
 			if (cur_cat < 0) return;
 			PushUndo();
-			cats[cur_cat].items.push_back({ "新標籤", "" });
+			cats[cur_cat].items.push_back({ "新標籤", "", TagSnippetType::Tag });
 			cur_item = static_cast<int>(cats[cur_cat].items.size()) - 1;
 			RefreshItemList();
 			name_edit->SetFocus();
@@ -344,6 +362,14 @@ public:
 			item_list->SetString(cur_item, to_wx(n));
 		});
 
+		type_choice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+			if (updating_ui || cur_cat < 0 || cur_item < 0) return;
+			PushUndo();
+			int sel = type_choice->GetSelection();
+			if (sel < 0 || sel > 2) sel = 0;
+			cats[cur_cat].items[cur_item].type = static_cast<TagSnippetType>(sel);
+		});
+
 		content_edit->Bind(wxEVT_TEXT, [this](wxCommandEvent&) {
 			if (updating_ui || cur_cat < 0 || cur_item < 0) return;
 			cats[cur_cat].items[cur_item].content = from_wx(content_edit->GetValue());
@@ -379,11 +405,23 @@ void TagSnippetsPanel::LoadPresets() {
 				cur = &categories.back();
 			}
 			else if (cur && !line.empty()) {
-				size_t tab = line.find('\t');
-				if (tab != std::string::npos) {
-					std::string name = unescape_str(line.substr(0, tab));
-					std::string content = unescape_str(line.substr(tab + 1));
-					cur->items.push_back({ name, content });
+				size_t tab1 = line.find('\t');
+				if (tab1 != std::string::npos) {
+					std::string name = unescape_str(line.substr(0, tab1));
+					std::string rest = line.substr(tab1 + 1);
+					size_t tab2 = rest.find('\t');
+					if (tab2 != std::string::npos) {
+						// 新格式：name \t type \t content
+						int t = 0;
+						try { t = std::stoi(rest.substr(0, tab2)); } catch (...) { t = 0; }
+						if (t < 0 || t > 2) t = 0;
+						std::string content = unescape_str(rest.substr(tab2 + 1));
+						cur->items.push_back({ name, content, static_cast<TagSnippetType>(t) });
+					}
+					else {
+						// 相容舊格式：name \t content
+						cur->items.push_back({ name, unescape_str(rest), TagSnippetType::Tag });
+					}
 				}
 			}
 		}
@@ -392,9 +430,9 @@ void TagSnippetsPanel::LoadPresets() {
 	if (categories.empty()) {
 		TagSnippetCategory def_cat;
 		def_cat.name = "預設分類";
-		def_cat.items.push_back({ "淡入淡出", "{\\fad(200,200)}" });
-		def_cat.items.push_back({ "黃字紅邊", "{\\1c&H00FFFF&\\3c&H0000FF&}" });
-		def_cat.items.push_back({ "置頂居中", "{\\an8}" });
+		def_cat.items.push_back({ "淡入淡出", "{\\fad(200,200)}", TagSnippetType::Tag });
+		def_cat.items.push_back({ "黃字紅邊", "{\\1c&H00FFFF&\\3c&H0000FF&}", TagSnippetType::Tag });
+		def_cat.items.push_back({ "置頂居中", "{\\an8}", TagSnippetType::Tag });
 		categories.push_back(std::move(def_cat));
 	}
 
@@ -414,7 +452,7 @@ void TagSnippetsPanel::SavePresets() const {
 	for (auto const& cat : categories) {
 		ofs << "[" << escape_str(cat.name) << "]\n";
 		for (auto const& it : cat.items) {
-			ofs << escape_str(it.name) << "\t" << escape_str(it.content) << "\n";
+			ofs << escape_str(it.name) << "\t" << static_cast<int>(it.type) << "\t" << escape_str(it.content) << "\n";
 		}
 	}
 }
@@ -432,11 +470,15 @@ void TagSnippetsPanel::RebuildTagButtons() {
 	sizer->Clear(true);
 	if (current_cat_index >= 0 && current_cat_index < static_cast<int>(categories.size())) {
 		for (auto const& it : categories[current_cat_index].items) {
-			auto *btn = new wxButton(scroll_win, wxID_ANY, to_wx(it.name), wxDefaultPosition, wxDefaultSize, wxBU_LEFT | wxBU_EXACTFIT);
+			wxString prefix;
+			if (it.type == TagSnippetType::Dialogue) prefix = wxS("[軸] ");
+			else if (it.type == TagSnippetType::Copy) prefix = wxS("[複] ");
+
+			auto *btn = new wxButton(scroll_win, wxID_ANY, prefix + to_wx(it.name), wxDefaultPosition, wxDefaultSize, wxBU_LEFT | wxBU_EXACTFIT);
 			btn->SetToolTip(to_wx(it.content));
-			std::string tag_content = it.content;
-			btn->Bind(wxEVT_BUTTON, [this, tag_content](wxCommandEvent&) {
-				ApplyTagToSelectedLines(tag_content);
+			TagSnippetItem item_copy = it;
+			btn->Bind(wxEVT_BUTTON, [this, item_copy](wxCommandEvent&) {
+				ApplyItem(item_copy);
 			});
 			sizer->Add(btn, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 4);
 		}
@@ -444,6 +486,20 @@ void TagSnippetsPanel::RebuildTagButtons() {
 	scroll_win->FitInside();
 	scroll_win->Layout();
 	Layout();
+}
+
+void TagSnippetsPanel::ApplyItem(TagSnippetItem const& item) {
+	switch (item.type) {
+		case TagSnippetType::Tag:
+			ApplyTagToSelectedLines(item.content);
+			break;
+		case TagSnippetType::Dialogue:
+			InsertDialogueBlock(item.content);
+			break;
+		case TagSnippetType::Copy:
+			CopyToClipboard(item.content);
+			break;
+	}
 }
 
 void TagSnippetsPanel::ApplyTagToSelectedLines(std::string const& tag_text) {
@@ -455,6 +511,55 @@ void TagSnippetsPanel::ApplyTagToSelectedLines(std::string const& tag_text) {
 		line->Text = tag_text + line->Text.get();
 	}
 	context->ass->Commit(wxS("套用常用標籤"), AssFile::COMMIT_DIAG_TEXT, -1, sel.size() == 1 ? *sel.begin() : nullptr);
+}
+
+void TagSnippetsPanel::InsertDialogueBlock(std::string const& raw_lines) {
+	if (raw_lines.empty() || !context || !context->selectionController || !context->ass) return;
+	AssDialogue *active = context->selectionController->GetActiveLine();
+	if (!active) return;
+
+	int base_start = active->Start;
+	std::vector<std::unique_ptr<AssDialogue>> new_lines;
+
+	std::istringstream iss(raw_lines);
+	std::string line_str;
+	while (std::getline(iss, line_str)) {
+		if (!line_str.empty() && line_str.back() == '\r') line_str.pop_back();
+		if (line_str.empty()) continue;
+		try {
+			new_lines.push_back(std::make_unique<AssDialogue>(line_str));
+		}
+		catch (...) {
+			// 忽略無法解析的行
+		}
+	}
+	if (new_lines.empty()) return;
+
+	// 以第一行的開始時間為基準平移，對齊目前選取行的開始時間
+	int offset = base_start - new_lines.front()->Start;
+	auto insert_pos = std::next(context->ass->iterator_to(*active));
+	Selection new_sel;
+	AssDialogue *first_inserted = nullptr;
+
+	for (auto &d : new_lines) {
+		d->Start = d->Start + offset;
+		d->End = d->End + offset;
+		AssDialogue *ptr = d.release();
+		context->ass->Events.insert(insert_pos, *ptr);
+		new_sel.insert(ptr);
+		if (!first_inserted) first_inserted = ptr;
+	}
+
+	context->ass->Commit(wxS("插入完整時間軸"), AssFile::COMMIT_DIAG_ADDREM);
+	if (first_inserted)
+		context->selectionController->SetSelectionAndActive(std::move(new_sel), first_inserted);
+}
+
+void TagSnippetsPanel::CopyToClipboard(std::string const& text) {
+	if (text.empty()) return;
+	SetClipboard(text);
+	if (context && context->frame)
+		context->frame->StatusTimeout(wxS("已複製到剪貼簿"), 2000);
 }
 
 void TagSnippetsPanel::OnCategoryChanged(wxCommandEvent&) {
