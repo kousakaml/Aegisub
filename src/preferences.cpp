@@ -990,8 +990,11 @@ void ShowPreferences(wxWindow *parent) {
 	try {
 		while (Preferences(parent).ShowModal() < 0);
 	}
+	catch (agi::Exception const& e) {
+		wxMessageBox(to_wx(e.GetMessage()), _("Preferences Error (agi)"), wxOK | wxICON_ERROR, parent);
+	}
 	catch (std::exception const& e) {
-		wxMessageBox(to_wx(e.what()), _("Preferences Error"), wxOK | wxICON_ERROR, parent);
+		wxMessageBox(to_wx(e.what()), _("Preferences Error (std)"), wxOK | wxICON_ERROR, parent);
 	}
 	catch (...) {
 		wxMessageBox(wxS("Unknown error opening Preferences"), _("Preferences Error"), wxOK | wxICON_ERROR, parent);
