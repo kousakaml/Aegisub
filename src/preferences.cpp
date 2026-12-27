@@ -608,7 +608,7 @@ void Advanced_Audio(wxTreebook *book, Preferences *parent) {
 	wxArrayString error_modes_choice(4, error_modes);
 	p->OptionChoice(ffms, _("Audio indexing error handling mode"), error_modes_choice, "Provider/Audio/FFmpegSource/Decode Error Handling");
 
-	p->OptionAdd(ffms, _("Always index all audio tracks"), "Provider/Audio/FFmpegSource/Index All Tracks");
+	p->OptionAdd(ffms, _("Always index all audio tracks"), "Provider/FFmpegSource/Index All Tracks");
 #endif
 
 #ifdef WITH_PORTAUDIO
