@@ -600,6 +600,11 @@
 			},
 			"Maximized": false
 		},
+		"Tag Panel": {
+			"Show": true,
+			"Width": 280,
+			"Last Category": ""
+		},
 		"Thesaurus": {
 			"Language": "en_US"
 		},
