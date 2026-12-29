@@ -24,7 +24,7 @@
 #include <algorithm>
 
 namespace agi {
-Time::Time(int time) : time(util::mid(0, time, 10 * 60 * 60 * 1000 - 6)) { }
+Time::Time(int time) : time(util::mid(0, time, 100 * 60 * 60 * 1000 - 6)) { }
 
 Time::Time(std::string_view text) {
 	int after_decimal = -1;
@@ -55,30 +55,42 @@ Time::Time(std::string_view text) {
 	if (after_decimal < 0)
 		time = (time * 60 + current) * 1000;
 
-	// Limit to the valid range
-	time = util::mid(0, time, 10 * 60 * 60 * 1000 - 6);
+	// Limit to the valid range (up to 99:59:59.99)
+	time = util::mid(0, time, 100 * 60 * 60 * 1000 - 6);
 }
 
 std::string Time::GetAssFormatted(bool msPrecision) const {
 	int ass_time = msPrecision ? time : int(*this);
-	std::string ret(10 + msPrecision, ':');
-	ret[0] = '0' + ass_time / 3600000;
-	ret[2] = '0' + (ass_time % (60 * 60 * 1000)) / (60 * 1000 * 10);
-	ret[3] = '0' + (ass_time % (10 * 60 * 1000)) / (60 * 1000);
-	ret[5] = '0' + (ass_time % (60 * 1000)) / (1000 * 10);
-	ret[6] = '0' + (ass_time % (10 * 1000)) / 1000;
-	ret[7] = '.';
-	ret[8] = '0' + (ass_time % 1000) / 100;
-	ret[9] = '0' + (ass_time % 100) / 10;
+	int hours = ass_time / 3600000;
+	int extra = (hours >= 10) ? 1 : 0;
+	std::string ret(10 + extra + msPrecision, ':');
+	size_t idx = 0;
+	if (hours >= 10) {
+		ret[idx++] = '0' + (hours / 10);
+		ret[idx++] = '0' + (hours % 10);
+	}
+	else {
+		ret[idx++] = '0' + hours;
+	}
+	idx++; // skip ':'
+	ret[idx++] = '0' + (ass_time % (60 * 60 * 1000)) / (60 * 1000 * 10);
+	ret[idx++] = '0' + (ass_time % (10 * 60 * 1000)) / (60 * 1000);
+	idx++; // skip ':'
+	ret[idx++] = '0' + (ass_time % (60 * 1000)) / (1000 * 10);
+	ret[idx++] = '0' + (ass_time % (10 * 1000)) / 1000;
+	ret[idx++] = '.';
+	ret[idx++] = '0' + (ass_time % 1000) / 100;
+	ret[idx++] = '0' + (ass_time % 100) / 10;
 	if (msPrecision)
-		ret[10] = '0' + ass_time % 10;
+		ret[idx] = '0' + ass_time % 10;
 	return ret;
 }
 
 std::string Time::GetSrtFormatted() const {
+	int hours = time / 3600000;
 	std::string ret(12, ':');
-	ret[0] = '0';
-	ret[1] = '0' + time / 3600000;
+	ret[0] = '0' + (hours / 10);
+	ret[1] = '0' + (hours % 10);
 	ret[3] = '0' + (time % (60 * 60 * 1000)) / (60 * 1000 * 10);
 	ret[4] = '0' + (time % (10 * 60 * 1000)) / (60 * 1000);
 	ret[6] = '0' + (time % (60 * 1000)) / (1000 * 10);
