@@ -19,7 +19,7 @@
 // ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
 // LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
 // CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA OR PROFITS; OR BUSINESS
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
 // INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 // CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
@@ -206,8 +206,16 @@ void FrameMain::InitContents() {
 	StartupLog("Create background panel");
 	auto Panel = new wxPanel(this, -1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxCLIP_CHILDREN);
 
+	StartupLog("Create main vertical splitter (top edit area + bottom grid/tag area)");
+	auto main_splitter = new wxSplitterWindow(Panel, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE | wxSP_3DSASH, wxS("MainVerticalSplitter"));
+	main_splitter->SetMinimumPaneSize(FromDIP(120));
+	main_splitter->SetSashGravity(0.0);
+
+	auto top_panel = new wxPanel(main_splitter, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxCLIP_CHILDREN);
+	top_panel->SetName(wxS("TopAreaPanel"));
+
 	StartupLog("Create bottom splitter (grid + tag snippets panel)");
-	auto bottom_splitter = new wxSplitterWindow(Panel, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE | wxSP_3DSASH);
+	auto bottom_splitter = new wxSplitterWindow(main_splitter, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE | wxSP_3DSASH, wxS("BottomAreaSplitter"));
 	bottom_splitter->SetMinimumPaneSize(120);
 	bottom_splitter->SetSashGravity(1.0); // 視窗縮放時保持右側標籤欄寬度不變
 
@@ -271,13 +279,13 @@ void FrameMain::InitContents() {
 	}));
 
 	StartupLog("Create video box");
-	videoBox = new VideoBox(Panel, false, context.get());
+	videoBox = new VideoBox(top_panel, false, context.get());
 
 	StartupLog("Create audio box");
-	context->audioBox = audioBox = new AudioBox(Panel, context.get());
+	context->audioBox = audioBox = new AudioBox(top_panel, context.get());
 
 	StartupLog("Create subtitle editing box");
-	auto EditBox = new SubsEditBox(Panel, context.get());
+	auto EditBox = new SubsEditBox(top_panel, context.get());
 
 #ifdef _WIN32
 	DisableImeRecursively(this, EditBox);
@@ -290,10 +298,14 @@ void FrameMain::InitContents() {
 	TopSizer = new wxBoxSizer(wxHORIZONTAL);
 	TopSizer->Add(videoBox, 0, wxEXPAND, 0);
 	TopSizer->Add(ToolsSizer, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 5);
+	top_panel->SetSizer(TopSizer);
+
+	// 預設以無影片模式分割（上方編輯區可自由上下拖曳拉高）
+	main_splitter->SplitHorizontally(top_panel, bottom_splitter, FromDIP(240));
+
 	MainSizer = new wxBoxSizer(wxVERTICAL);
-	MainSizer->Add(new wxStaticLine(Panel),0,wxEXPAND,0);
-	MainSizer->Add(TopSizer,0,wxEXPAND,0);
-	MainSizer->Add(bottom_splitter,1,wxEXPAND,0);
+	MainSizer->Add(new wxStaticLine(Panel), 0, wxEXPAND, 0);
+	MainSizer->Add(main_splitter, 1, wxEXPAND, 0);
 	Panel->SetSizer(MainSizer);
 
 	StartupLog("Perform layout");
@@ -325,6 +337,29 @@ void FrameMain::SetDisplayMode(int video, int audio) {
 
 	TopSizer->Show(videoBox, showVideo, true);
 	ToolsSizer->Show(audioBox, showAudio, true);
+
+	if (auto *main_splitter = static_cast<wxSplitterWindow*>(FindWindowByName(wxS("MainVerticalSplitter"), this))) {
+		auto *top_panel = FindWindowByName(wxS("TopAreaPanel"), this);
+		auto *bottom_splitter = FindWindowByName(wxS("BottomAreaSplitter"), this);
+		if (top_panel && bottom_splitter) {
+			top_panel->Layout();
+			if (showVideo || showAudio) {
+				// 有影片或音訊時：維持自適應高度
+				int desired_h = top_panel->GetBestSize().GetHeight();
+				if (desired_h < FromDIP(180)) desired_h = FromDIP(180);
+				if (main_splitter->IsSplit())
+					main_splitter->SetSashPosition(desired_h);
+				else
+					main_splitter->SplitHorizontally(top_panel, bottom_splitter, desired_h);
+			}
+			else {
+				// 無影片且無音訊時：可自由上下拖曳拉高編輯欄
+				if (!main_splitter->IsSplit())
+					main_splitter->SplitHorizontally(top_panel, bottom_splitter, FromDIP(240));
+			}
+			main_splitter->Layout();
+		}
+	}
 
 	MainSizer->Layout();
 	Layout();
