@@ -344,16 +344,24 @@ void FrameMain::SetDisplayMode(int video, int audio) {
 		if (top_panel && bottom_splitter) {
 			top_panel->Layout();
 			if (showVideo || showAudio) {
-				// 有影片或音訊時：維持自適應高度
-				int desired_h = top_panel->GetBestSize().GetHeight();
-				if (desired_h < FromDIP(180)) desired_h = FromDIP(180);
-				if (main_splitter->IsSplit())
-					main_splitter->SetSashPosition(desired_h);
-				else
-					main_splitter->SplitHorizontally(top_panel, bottom_splitter, desired_h);
+				// 延遲到視訊縮放與 Layout 完成後再計算實際高度，避免畫面被裁切
+				CallAfter([this, main_splitter, top_panel, bottom_splitter] {
+					if (IsBeingDeleted() || (!showVideo && !showAudio)) return;
+					top_panel->InvalidateBestSize();
+					TopSizer->Layout();
+					int desired_h = TopSizer->GetMinSize().GetHeight();
+					int max_h = main_splitter->GetClientSize().GetHeight() - FromDIP(140);
+					if (desired_h < FromDIP(180)) desired_h = FromDIP(180);
+					if (max_h > FromDIP(180) && desired_h > max_h) desired_h = max_h;
+					if (main_splitter->IsSplit())
+						main_splitter->SetSashPosition(desired_h);
+					else
+						main_splitter->SplitHorizontally(top_panel, bottom_splitter, desired_h);
+					main_splitter->Layout();
+				});
 			}
 			else {
-				// 無影片且無音訊時：可自由上下拖曳拉高編輯欄
+				// 無影片且無音訊時：維持或開啟上下分割，可自由拖曳拉高編輯欄
 				if (!main_splitter->IsSplit())
 					main_splitter->SplitHorizontally(top_panel, bottom_splitter, FromDIP(240));
 			}
@@ -405,6 +413,23 @@ void FrameMain::OnVideoOpen(AsyncVideoProvider *provider) {
 
 	if (OPT_GET("Video/Detached/Enabled")->GetBool() && !context->dialog->Get<DialogDetachedVideo>())
 		cmd::call("video/detach", context.get());
+	// 確保縮放比例確定後重新計算上方區域高度
+	CallAfter([this] {
+		if (IsBeingDeleted()) return;
+		if (auto *main_splitter = static_cast<wxSplitterWindow*>(FindWindowByName(wxS("MainVerticalSplitter"), this))) {
+			auto *top_panel = FindWindowByName(wxS("TopAreaPanel"), this);
+			if (top_panel && main_splitter->IsSplit() && (showVideo || showAudio)) {
+				top_panel->InvalidateBestSize();
+				TopSizer->Layout();
+				int desired_h = TopSizer->GetMinSize().GetHeight();
+				int max_h = main_splitter->GetClientSize().GetHeight() - FromDIP(140);
+				if (desired_h < FromDIP(180)) desired_h = FromDIP(180);
+				if (max_h > FromDIP(180) && desired_h > max_h) desired_h = max_h;
+				main_splitter->SetSashPosition(desired_h);
+				main_splitter->Layout();
+			}
+		}
+	});
 	Thaw();
 }
 
