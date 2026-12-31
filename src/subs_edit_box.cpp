@@ -14,17 +14,16 @@
 //     may be used to endorse or promote products derived from this software
 //     without specific prior written permission.
 //
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// THIS SOFTWARE IS PROVIDED "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+// INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
+// FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+// COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+// INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+// NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
+// OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+// NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE,
+// EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //
 // Aegisub Project http://www.aegisub.org/
 
@@ -69,6 +68,7 @@
 #include <wx/settings.h>
 #include <wx/sizer.h>
 #include <wx/spinctrl.h>
+#include <wx/splitter.h>
 
 namespace {
 
@@ -138,6 +138,7 @@ void set_text_preserve_cursor(SubsTextEditCtrl *ctrl, std::string const& new_tex
 
 const auto AssDialogue_Actor = &AssDialogue::Actor;
 const auto AssDialogue_Effect = &AssDialogue::Effect;
+const wxString BILINGUAL_SPLITTER_NAME = wxS("BilingualSplitter");
 }
 
 SubsEditBox::SubsEditBox(wxWindow *parent, agi::Context *context)
@@ -235,21 +236,26 @@ SubsEditBox::SubsEditBox(wxWindow *parent, agi::Context *context)
 	main_sizer->Add(middle_left_sizer,0,wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,3);
 	main_sizer->Add(middle_right_sizer,0,wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,3);
 
-	// Text editors (Primary + Bilingual Secondary)
+	// Text editors (Primary + Bilingual Secondary inside a resizable splitter)
 	long editor_border = OPT_GET("App/Dark Mode")->GetBool() ? wxBORDER_SIMPLE : wxBORDER_SUNKEN;
-	edit_ctrl = new SubsTextEditCtrl(this, FromDIP(wxSize(300,36)), editor_border, c);
+	auto *bi_splitter = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE | wxSP_3DSASH, BILINGUAL_SPLITTER_NAME);
+	bi_splitter->SetMinimumPaneSize(FromDIP(28));
+	bi_splitter->SetSashGravity(0.5);
+
+	edit_ctrl = new SubsTextEditCtrl(bi_splitter, FromDIP(wxSize(300,36)), editor_border, c);
 	edit_ctrl->Bind(wxEVT_CHAR_HOOK, &SubsEditBox::OnKeyDown, this);
 
-	bilingual_ctrl = new SubsTextEditCtrl(this, FromDIP(wxSize(300,36)), editor_border, c);
+	bilingual_ctrl = new SubsTextEditCtrl(bi_splitter, FromDIP(wxSize(300,36)), editor_border, c);
 	bilingual_ctrl->Bind(wxEVT_CHAR_HOOK, &SubsEditBox::OnKeyDown, this);
+
+	bi_splitter->Initialize(edit_ctrl);
+	bilingual_ctrl->Hide();
 
 	secondary_editor = new wxTextCtrl(this, -1, "", wxDefaultPosition, FromDIP(wxSize(300,36)), editor_border | wxTE_MULTILINE | wxTE_READONLY);
 
 	main_sizer->Add(secondary_editor,1,wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,3);
-	main_sizer->Add(edit_ctrl,1,wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,3);
-	main_sizer->Add(bilingual_ctrl,1,wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,3);
+	main_sizer->Add(bi_splitter,1,wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,3);
 	main_sizer->Hide(secondary_editor);
-	main_sizer->Hide(bilingual_ctrl);
 
 	bottom_sizer = new wxBoxSizer(wxHORIZONTAL);
 	bottom_sizer->Add(MakeBottomButton("edit/revert"), wxSizerFlags().Border(wxRIGHT));
@@ -393,7 +399,21 @@ void SubsEditBox::UpdateBilingualVisibility(bool show) {
 	if (bilingual_visible == show) return;
 	bilingual_visible = show;
 	Freeze();
-	GetSizer()->Show(bilingual_ctrl, show);
+	if (auto *bi_splitter = static_cast<wxSplitterWindow*>(FindWindowByName(BILINGUAL_SPLITTER_NAME, this))) {
+		if (show) {
+			if (!bi_splitter->IsSplit()) {
+				bilingual_ctrl->Show();
+				bi_splitter->SplitHorizontally(edit_ctrl, bilingual_ctrl, 0);
+			}
+		}
+		else {
+			if (bi_splitter->IsSplit()) {
+				bi_splitter->Unsplit(bilingual_ctrl);
+				bilingual_ctrl->Hide();
+			}
+		}
+		bi_splitter->Layout();
+	}
 	Layout();
 	if (wxWindow *parent = GetParent()) {
 		if (parent->GetSizer())
