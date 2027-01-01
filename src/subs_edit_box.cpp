@@ -239,9 +239,12 @@ SubsEditBox::SubsEditBox(wxWindow *parent, agi::Context *context)
 	// Text editors (Primary + Bilingual Secondary inside a resizable splitter)
 	long editor_border = OPT_GET("App/Dark Mode")->GetBool() ? wxBORDER_SIMPLE : wxBORDER_SUNKEN;
 	auto *bi_splitter = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE | wxSP_3DSASH, BILINGUAL_SPLITTER_NAME);
-	bi_splitter->SetMinimumPaneSize(FromDIP(16));
+	bi_splitter->SetMinimumPaneSize(FromDIP(20));
 	bi_splitter->SetSashGravity(0.5);
 	bi_splitter->SetSashSize(FromDIP(6)); // 加寬分隔線，避免被文字框邊框吃掉滑鼠點擊
+	bi_splitter->Bind(wxEVT_SPLITTER_SASH_POS_CHANGING, [](wxSplitterEvent &evt) {
+		evt.Skip(); // 確保不被任何外層事件攔截
+	});
 
 	edit_ctrl = new SubsTextEditCtrl(bi_splitter, FromDIP(wxSize(300,24)), editor_border, c);
 	edit_ctrl->SetMinSize(FromDIP(wxSize(100, 16)));
@@ -426,11 +429,19 @@ void SubsEditBox::UpdateBilingualVisibility(bool show) {
 		parent->SendSizeEvent();
 	}
 	Thaw();
-	CallAfter([this] {
-		if (!IsBeingDeleted()) {
-			Layout();
-			Refresh();
+	CallAfter([this, show] {
+		if (IsBeingDeleted()) return;
+		if (show) {
+			if (auto *bi_splitter = static_cast<wxSplitterWindow*>(FindWindowByName(BILINGUAL_SPLITTER_NAME, this))) {
+				if (bi_splitter->IsSplit()) {
+					int half_h = bi_splitter->GetClientSize().GetHeight() / 2;
+					if (half_h >= FromDIP(24))
+						bi_splitter->SetSashPosition(half_h);
+				}
+			}
 		}
+		Layout();
+		Refresh();
 	});
 }
 
