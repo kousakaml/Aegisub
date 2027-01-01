@@ -239,13 +239,15 @@ SubsEditBox::SubsEditBox(wxWindow *parent, agi::Context *context)
 	// Text editors (Primary + Bilingual Secondary inside a resizable splitter)
 	long editor_border = OPT_GET("App/Dark Mode")->GetBool() ? wxBORDER_SIMPLE : wxBORDER_SUNKEN;
 	auto *bi_splitter = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE | wxSP_3DSASH, BILINGUAL_SPLITTER_NAME);
-	bi_splitter->SetMinimumPaneSize(FromDIP(28));
+	bi_splitter->SetMinimumPaneSize(FromDIP(16));
 	bi_splitter->SetSashGravity(0.5);
 
-	edit_ctrl = new SubsTextEditCtrl(bi_splitter, FromDIP(wxSize(300,36)), editor_border, c);
+	edit_ctrl = new SubsTextEditCtrl(bi_splitter, FromDIP(wxSize(300,24)), editor_border, c);
+	edit_ctrl->SetMinSize(FromDIP(wxSize(100, 16)));
 	edit_ctrl->Bind(wxEVT_CHAR_HOOK, &SubsEditBox::OnKeyDown, this);
 
-	bilingual_ctrl = new SubsTextEditCtrl(bi_splitter, FromDIP(wxSize(300,36)), editor_border, c);
+	bilingual_ctrl = new SubsTextEditCtrl(bi_splitter, FromDIP(wxSize(300,24)), editor_border, c);
+	bilingual_ctrl->SetMinSize(FromDIP(wxSize(100, 16)));
 	bilingual_ctrl->Bind(wxEVT_CHAR_HOOK, &SubsEditBox::OnKeyDown, this);
 
 	bi_splitter->Initialize(edit_ctrl);
