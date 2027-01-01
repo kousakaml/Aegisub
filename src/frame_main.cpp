@@ -63,6 +63,8 @@
 #include <libaegisub/dispatch.h>
 #include <libaegisub/log.h>
 
+#include <cmath>
+
 #include <wx/dnd.h>
 #include <wx/msgdlg.h>
 #include <wx/sizer.h>
@@ -104,10 +106,14 @@ namespace {
 			if (max_h > frame->FromDIP(180) && desired_h > max_h) desired_h = max_h;
 
 			main_splitter->SetSashInvisible(true);
-			if (main_splitter->IsSplit())
-				main_splitter->SetSashPosition(desired_h);
-			else
+			if (main_splitter->IsSplit()) {
+				// 只有差距超過 2px 才更新，徹底杜絕重複觸發排版
+				if (std::abs(main_splitter->GetSashPosition() - desired_h) > 2)
+					main_splitter->SetSashPosition(desired_h);
+			}
+			else {
 				main_splitter->SplitHorizontally(top_panel, bottom_splitter, desired_h);
+			}
 		}
 		else {
 			main_splitter->SetSashInvisible(false);
@@ -338,19 +344,7 @@ void FrameMain::InitContents() {
 	TopSizer->Add(videoBox, 0, wxEXPAND, 0);
 	TopSizer->Add(ToolsSizer, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 5);
 	top_panel->SetSizer(TopSizer);
-
-	// 當視訊縮放倍率改變時，自動跟著調整上方區域高度
-	if (context->videoDisplay) {
-		context->videoDisplay->Bind(wxEVT_SIZE, [this](wxSizeEvent &evt) {
-			if (showVideo || showAudio) {
-				CallAfter([this] {
-					if (!IsBeingDeleted() && (showVideo || showAudio))
-						SyncMainSplitterToTop(this, TopSizer, true);
-				});
-			}
-			evt.Skip();
-		});
-	}
+	top_panel->Layout();
 
 	// 預設以無影片模式分割（上方編輯區可自由上下拖曳拉高）
 	main_splitter->SplitHorizontally(top_panel, bottom_splitter, FromDIP(240));
