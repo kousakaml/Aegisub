@@ -113,13 +113,23 @@ namespace {
 			else {
 				main_splitter->SplitHorizontally(top_panel, bottom_splitter, desired_h);
 			}
+			main_splitter->Layout();
 		}
 		else {
 			main_splitter->SetSashInvisible(false);
-			if (!main_splitter->IsSplit())
-				main_splitter->SplitHorizontally(top_panel, bottom_splitter, frame->FromDIP(240));
+			int default_h = frame->FromDIP(240);
+			if (!main_splitter->IsSplit()) {
+				main_splitter->SplitHorizontally(top_panel, bottom_splitter, default_h);
+			}
+			else {
+				// 回到無影片模式時，重設為舒適的預設編輯區高度
+				main_splitter->SetSashPosition(default_h);
+			}
+			main_splitter->Layout();
+			top_panel->Layout();
+			// 強制觸發一次尺寸重算，解決關閉影片後必須手動拉視窗才恢復的問題
+			frame->SendSizeEvent();
 		}
-		main_splitter->Layout();
 	}
 }
 
