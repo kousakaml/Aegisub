@@ -213,6 +213,12 @@ FrameMain::FrameMain()
 	AddFullScreenButton(this);
 	Show();
 	SetDisplayMode(1, 1);
+	CallAfter([this] {
+		if (!IsBeingDeleted()) {
+			Layout();
+			SyncMainSplitterToTop(this, TopSizer, showVideo || showAudio);
+		}
+	});
 
 	StartupLog("Leaving FrameMain constructor");
 }
@@ -343,6 +349,9 @@ void FrameMain::InitContents() {
 	TopSizer = new wxBoxSizer(wxHORIZONTAL);
 	TopSizer->Add(videoBox, 0, wxEXPAND, 0);
 	TopSizer->Add(ToolsSizer, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 5);
+	// 啟動時預設無影片且無音訊，先隱藏視訊與音訊區避免啟動排版錯位
+	TopSizer->Show(videoBox, false, true);
+	ToolsSizer->Show(audioBox, false, true);
 	top_panel->SetSizer(TopSizer);
 	top_panel->Layout();
 
