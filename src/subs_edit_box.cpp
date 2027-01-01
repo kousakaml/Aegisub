@@ -241,6 +241,7 @@ SubsEditBox::SubsEditBox(wxWindow *parent, agi::Context *context)
 	auto *bi_splitter = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE | wxSP_3DSASH, BILINGUAL_SPLITTER_NAME);
 	bi_splitter->SetMinimumPaneSize(FromDIP(16));
 	bi_splitter->SetSashGravity(0.5);
+	bi_splitter->SetSashSize(FromDIP(6)); // 加寬分隔線，避免被文字框邊框吃掉滑鼠點擊
 
 	edit_ctrl = new SubsTextEditCtrl(bi_splitter, FromDIP(wxSize(300,24)), editor_border, c);
 	edit_ctrl->SetMinSize(FromDIP(wxSize(100, 16)));
@@ -405,7 +406,9 @@ void SubsEditBox::UpdateBilingualVisibility(bool show) {
 		if (show) {
 			if (!bi_splitter->IsSplit()) {
 				bilingual_ctrl->Show();
-				bi_splitter->SplitHorizontally(edit_ctrl, bilingual_ctrl, 0);
+				int half_h = bi_splitter->GetClientSize().GetHeight() / 2;
+				if (half_h < FromDIP(24)) half_h = FromDIP(24);
+				bi_splitter->SplitHorizontally(edit_ctrl, bilingual_ctrl, half_h);
 			}
 		}
 		else {
