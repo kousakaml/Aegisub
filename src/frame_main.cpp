@@ -88,6 +88,36 @@ namespace {
 }
 #endif
 
+namespace {
+	void SyncMainSplitterToTop(wxWindow *frame, wxSizer *top_sizer, bool media_active) {
+		auto *main_splitter = static_cast<wxSplitterWindow*>(wxWindow::FindWindowByName(wxS("MainVerticalSplitter"), frame));
+		auto *top_panel = wxWindow::FindWindowByName(wxS("TopAreaPanel"), frame);
+		auto *bottom_splitter = wxWindow::FindWindowByName(wxS("BottomAreaSplitter"), frame);
+		if (!main_splitter || !top_panel || !bottom_splitter) return;
+
+		if (media_active) {
+			top_panel->InvalidateBestSize();
+			top_sizer->Layout();
+			int desired_h = top_sizer->GetMinSize().GetHeight();
+			int max_h = main_splitter->GetClientSize().GetHeight() - frame->FromDIP(140);
+			if (desired_h < frame->FromDIP(180)) desired_h = frame->FromDIP(180);
+			if (max_h > frame->FromDIP(180) && desired_h > max_h) desired_h = max_h;
+
+			main_splitter->SetSashInvisible(true);
+			if (main_splitter->IsSplit())
+				main_splitter->SetSashPosition(desired_h);
+			else
+				main_splitter->SplitHorizontally(top_panel, bottom_splitter, desired_h);
+		}
+		else {
+			main_splitter->SetSashInvisible(false);
+			if (!main_splitter->IsSplit())
+				main_splitter->SplitHorizontally(top_panel, bottom_splitter, frame->FromDIP(240));
+		}
+		main_splitter->Layout();
+	}
+}
+
 enum {
 	ID_APP_TIMER_STATUSCLEAR = 12002
 };
@@ -211,6 +241,15 @@ void FrameMain::InitContents() {
 	main_splitter->SetMinimumPaneSize(FromDIP(120));
 	main_splitter->SetSashGravity(0.0);
 
+	// 有影片或音訊時禁止拖曳分隔線，改由視訊縮放自動控制高度
+	main_splitter->Bind(wxEVT_SPLITTER_SASH_POS_CHANGING, [this](wxSplitterEvent &evt) {
+		if (showVideo || showAudio) {
+			evt.Veto();
+			return;
+		}
+		evt.Skip();
+	});
+
 	auto top_panel = new wxPanel(main_splitter, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxCLIP_CHILDREN);
 	top_panel->SetName(wxS("TopAreaPanel"));
 
@@ -300,6 +339,19 @@ void FrameMain::InitContents() {
 	TopSizer->Add(ToolsSizer, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 5);
 	top_panel->SetSizer(TopSizer);
 
+	// 當視訊縮放倍率改變時，自動跟著調整上方區域高度
+	if (context->videoDisplay) {
+		context->videoDisplay->Bind(wxEVT_SIZE, [this](wxSizeEvent &evt) {
+			if (showVideo || showAudio) {
+				CallAfter([this] {
+					if (!IsBeingDeleted() && (showVideo || showAudio))
+						SyncMainSplitterToTop(this, TopSizer, true);
+				});
+			}
+			evt.Skip();
+		});
+	}
+
 	// 預設以無影片模式分割（上方編輯區可自由上下拖曳拉高）
 	main_splitter->SplitHorizontally(top_panel, bottom_splitter, FromDIP(240));
 
@@ -338,36 +390,10 @@ void FrameMain::SetDisplayMode(int video, int audio) {
 	TopSizer->Show(videoBox, showVideo, true);
 	ToolsSizer->Show(audioBox, showAudio, true);
 
-	if (auto *main_splitter = static_cast<wxSplitterWindow*>(FindWindowByName(wxS("MainVerticalSplitter"), this))) {
-		auto *top_panel = FindWindowByName(wxS("TopAreaPanel"), this);
-		auto *bottom_splitter = FindWindowByName(wxS("BottomAreaSplitter"), this);
-		if (top_panel && bottom_splitter) {
-			top_panel->Layout();
-			if (showVideo || showAudio) {
-				// 延遲到視訊縮放與 Layout 完成後再計算實際高度，避免畫面被裁切
-				CallAfter([this, main_splitter, top_panel, bottom_splitter] {
-					if (IsBeingDeleted() || (!showVideo && !showAudio)) return;
-					top_panel->InvalidateBestSize();
-					TopSizer->Layout();
-					int desired_h = TopSizer->GetMinSize().GetHeight();
-					int max_h = main_splitter->GetClientSize().GetHeight() - FromDIP(140);
-					if (desired_h < FromDIP(180)) desired_h = FromDIP(180);
-					if (max_h > FromDIP(180) && desired_h > max_h) desired_h = max_h;
-					if (main_splitter->IsSplit())
-						main_splitter->SetSashPosition(desired_h);
-					else
-						main_splitter->SplitHorizontally(top_panel, bottom_splitter, desired_h);
-					main_splitter->Layout();
-				});
-			}
-			else {
-				// 無影片且無音訊時：維持或開啟上下分割，可自由拖曳拉高編輯欄
-				if (!main_splitter->IsSplit())
-					main_splitter->SplitHorizontally(top_panel, bottom_splitter, FromDIP(240));
-			}
-			main_splitter->Layout();
-		}
-	}
+	CallAfter([this] {
+		if (!IsBeingDeleted())
+			SyncMainSplitterToTop(this, TopSizer, showVideo || showAudio);
+	});
 
 	MainSizer->Layout();
 	Layout();
@@ -413,22 +439,10 @@ void FrameMain::OnVideoOpen(AsyncVideoProvider *provider) {
 
 	if (OPT_GET("Video/Detached/Enabled")->GetBool() && !context->dialog->Get<DialogDetachedVideo>())
 		cmd::call("video/detach", context.get());
-	// 確保縮放比例確定後重新計算上方區域高度
+
 	CallAfter([this] {
-		if (IsBeingDeleted()) return;
-		if (auto *main_splitter = static_cast<wxSplitterWindow*>(FindWindowByName(wxS("MainVerticalSplitter"), this))) {
-			auto *top_panel = FindWindowByName(wxS("TopAreaPanel"), this);
-			if (top_panel && main_splitter->IsSplit() && (showVideo || showAudio)) {
-				top_panel->InvalidateBestSize();
-				TopSizer->Layout();
-				int desired_h = TopSizer->GetMinSize().GetHeight();
-				int max_h = main_splitter->GetClientSize().GetHeight() - FromDIP(140);
-				if (desired_h < FromDIP(180)) desired_h = FromDIP(180);
-				if (max_h > FromDIP(180) && desired_h > max_h) desired_h = max_h;
-				main_splitter->SetSashPosition(desired_h);
-				main_splitter->Layout();
-			}
-		}
+		if (!IsBeingDeleted() && (showVideo || showAudio))
+			SyncMainSplitterToTop(this, TopSizer, true);
 	});
 	Thaw();
 }
